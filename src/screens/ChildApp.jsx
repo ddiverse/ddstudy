@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
 import { useDay, useNow, useToast, useWide } from '../lib/hooks.js'
 import {
-  clock, dateLabel, parseNumbers, kstToday, timeLabel, minutesText, progressText, taskStatus, timerInfo, STATUS_CLASS, amountText,
+  clock, dateLabel, kstToday, timeLabel, minutesText, progressText, taskStatus, timerInfo, STATUS_CLASS, amountText,
 } from '../lib/util.js'
 
 export default function ChildApp({ me }) {
@@ -18,8 +18,6 @@ export default function ChildApp({ me }) {
   const loadArrival = () => api.getArrivals(me.child_id, date, date)
     .then((rows) => setArrival(rows[0]?.arrived_at || null)).catch(() => setArrival(null))
   useEffect(() => { loadArrival() }, [me.child_id, date])
-  const [books, setBooks] = useState([])
-  useEffect(() => { api.getBooks(me.child_id).then(setBooks).catch(() => {}) }, [me.child_id])
 
   const timer = timerInfo(day.timer, now + day.offset)
   const timerTask = timer && day.tasks.find((t) => t.id === timer.task_id)
@@ -39,14 +37,11 @@ export default function ChildApp({ me }) {
 
   let panel = null
   if (timer?.kind === 'study' && timerTask && (timer.status === 'stopped' || timer.expired)) {
-    panel = <RecordPanel key={timer.id} timer={timer} task={timerTask} busy={busy} books={books}
-      onSave={(amount, groups) => act(async () => {
+    panel = <RecordPanel key={timer.id} timer={timer} task={timerTask} busy={busy}
+      onSave={(amount) => act(async () => {
         const r = await api.recordStudy(timer.id, amount)
-        // 틀린 문제는 다른 기기에서 먼저 기록했더라도 이 기기에서 적은 것을 저장
-        let wrong = 0
-        for (const g of groups) wrong += await api.addWrongItems(timerTask.id, g.source, g.page, g.numbers)
-        if (r.ok) setAfter({ task: r.task, secs: r.study_seconds, amount, wrong })
-        else showToast(`다른 기기에서 이미 기록했어요.${wrong ? ` 틀린 문제 ${wrong}개는 저장했어요.` : ''}`)
+        if (r.ok) setAfter({ task: r.task, secs: r.study_seconds, amount })
+        else showToast('다른 기기에서 이미 기록했어요.')
       })} />
   } else if (timer?.kind === 'study' && timerTask) {
     panel = <StudyPanel timer={timer} task={timerTask} busy={busy}
@@ -233,17 +228,10 @@ function StudyPanel({ timer, task, busy, onPause, onResume, onStop }) {
   )
 }
 
-function RecordPanel({ timer, task, busy, books, onSave }) {
+function RecordPanel({ timer, task, busy, onSave }) {
   const left = Math.max(0, task.target_amount - task.done_amount)
   const [n, setN] = useState(0)
   const unit = task.unit === '단어' ? '개' : task.unit
-  const [wrong, setWrong] = useState(null) // null = 닫힘, 아니면 { groups, draft }
-  function save() {
-    let groups = wrong ? [...wrong.groups] : []
-    const d = wrong?.draft
-    if (d && d.source && parseNumbers(d.numbers).length) groups.push({ ...d, numbers: parseNumbers(d.numbers) })
-    onSave(n, groups)
-  }
   return (
     <div className="card panel col gap center-text">
       <h2>{timer.expired && timer.status !== 'stopped' ? '공부 시간이 끝났어요!' : '수고했어요!'}</h2>
@@ -258,49 +246,7 @@ function RecordPanel({ timer, task, busy, books, onSave }) {
       </div>
       {left > 0 && <button className="btn" onClick={() => setN(left)}>남은 {amountText(left, task.unit)} 다 했어요</button>}
       <div className="muted">기록하면 {task.done_amount + n}/{task.target_amount}{unit}</div>
-      {wrong
-        ? <WrongInput subject={task.subject} books={books} value={wrong} onChange={setWrong} />
-        : <button className="btn" onClick={() => setWrong({ groups: [], draft: null })}>✏️ 틀린 문제 적기</button>}
-      <button className="btn btn-primary btn-xl" disabled={busy} onClick={save}>기록하기</button>
-    </div>
-  )
-}
-
-// 틀린 문제: 엄마가 등록한 문제집을 고르고 → 쪽 → 번호
-function WrongInput({ subject, books, value, onChange }) {
-  const options = books.filter((b) => !b.subject || b.subject === subject).map((b) => b.name)
-  const d = value.draft || { source: options.length === 1 ? options[0] : '', page: '', numbers: '' }
-  const setD = (patch) => onChange({ ...value, draft: { ...d, ...patch } })
-  const nums = parseNumbers(d.numbers)
-  function addGroup() {
-    if (!d.source || !nums.length) return
-    onChange({ groups: [...value.groups, { source: d.source, page: d.page, numbers: nums }], draft: { source: d.source, page: '', numbers: '' } })
-  }
-  return (
-    <div className="wrong-box col gap">
-      <b>틀린 문제 (엄마랑 같이 볼 거예요)</b>
-      {value.groups.map((g, i) => (
-        <div key={i} className="wrong-chip">
-          {g.source}{g.page ? ` ${g.page}쪽` : ''} · {g.numbers.join(', ')}번
-          <button className="btn-link" aria-label="지우기" onClick={() => onChange({ ...value, groups: value.groups.filter((_, j) => j !== i) })}>✕</button>
-        </div>
-      ))}
-      {!options.length && <p className="muted small">아직 등록된 {subject} 문제집이 없어요. 엄마에게 등록해 달라고 하세요.</p>}
-      <div className="row gap wrap center-row">
-        {options.map((b) => (
-          <button key={b} type="button" className={`pill ${d.source === b ? 'on' : ''}`} onClick={() => setD({ source: b })}>{b}</button>
-        ))}
-      </div>
-      {d.source && (
-        <>
-          <div className="row gap wrap">
-            <label className="row gap"><input className="mini" inputMode="numeric" aria-label="쪽" value={d.page} onChange={(e) => setD({ page: e.target.value })} />쪽</label>
-            <input className="grow" aria-label="틀린 문제 번호" inputMode="decimal" placeholder="번호 예: 3, 7, 12" value={d.numbers} onChange={(e) => setD({ numbers: e.target.value })} />
-          </div>
-          {nums.length > 0 && <div className="muted small">{d.source}{d.page ? ` ${d.page}쪽` : ''} · {nums.join(', ')}번 ({nums.length}문제)</div>}
-          <button type="button" className="btn" disabled={!nums.length} onClick={addGroup}>+ 다른 문제집·쪽도 적기</button>
-        </>
-      )}
+      <button className="btn btn-primary btn-xl" disabled={busy} onClick={() => onSave(n)}>기록하기</button>
     </div>
   )
 }
@@ -314,7 +260,6 @@ function AfterPanel({ after, busy, onBreak, onSkip }) {
       <p className="big-text" data-testid="result">
         {minutesText(t.study_seconds)} 공부 · {progressText(t)} · {done ? '완료' : '일부 완료'}
       </p>
-      {after.wrong > 0 && <p className="muted" data-testid="wrong-saved">틀린 문제 {after.wrong}개는 엄마랑 같이 확인해요</p>}
       {t.break_min > 0 && (
         <button className="btn btn-primary btn-xl" disabled={busy} onClick={onBreak}>쉬기 시작 ({t.break_min}분)</button>
       )}
