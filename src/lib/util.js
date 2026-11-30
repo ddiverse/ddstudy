@@ -98,3 +98,21 @@ export function timeLabel(t) {
   const hh = h % 12 || 12
   return `${ap} ${hh}:${String(m).padStart(2, '0')}`
 }
+
+// '3, 7, 12' / '3 7 12' / '5-8' → ['3','7','12'] , ['5','6','7','8']
+export function parseNumbers(text) {
+  const out = []
+  for (const part of String(text).split(/[\s,，、/]+/)) {
+    if (!part) continue
+    const m = part.match(/^(\d+)[-~](\d+)$/)
+    if (m && +m[2] >= +m[1] && +m[2] - +m[1] < 50) {
+      for (let i = +m[1]; i <= +m[2]; i++) out.push(String(i))
+    } else out.push(part.replace(/번$/, ''))
+  }
+  return [...new Set(out)].filter(Boolean)
+}
+
+export const MATHFLAT = '매쓰플랫'
+export function sourceLabel(w) {
+  return w.page ? `${w.source} ${w.page}쪽` : w.source
+}

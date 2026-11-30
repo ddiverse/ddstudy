@@ -69,6 +69,17 @@ export function createSupabaseApi(url, key) {
       if (set.length) check(await sb.from('school_times').upsert(set.map((d) => ({ child_id: childId, weekday: d, dismiss_time: times[d] }))))
       if (del.length) check(await sb.from('school_times').delete().eq('child_id', childId).in('weekday', del))
     },
+    // 틀린 문제
+    addWrongItems: (taskId, source, page, numbers) =>
+      rpc('add_wrong_items', { p_task: taskId, p_source: source, p_page: page || '', p_numbers: numbers }),
+    async getWrongItems(childId) {
+      return check(await sb.from('wrong_items').select('*').eq('child_id', childId)
+        .order('item_date', { ascending: false }).order('created_at').limit(1000))
+    },
+    async setWrongStatus(ids, status) {
+      check(await sb.from('wrong_items').update({ status, checked_at: status === 'pending' ? null : new Date().toISOString() }).in('id', ids))
+    },
+    async deleteWrongItem(id) { check(await sb.from('wrong_items').delete().eq('id', id)) },
     async updateChild(id, patch) { return check(await sb.from('children').update(patch).eq('id', id).select().single()) },
 
     // 다른 기기에서 바뀌면 cb 호출 (과제, 타이머)
@@ -76,6 +87,7 @@ export function createSupabaseApi(url, key) {
       const ch = sb.channel(`day-${childId}-${Math.random().toString(36).slice(2)}`)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, cb)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'active_timers' }, cb)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'wrong_items' }, cb)
         .subscribe()
       return () => { sb.removeChannel(ch) }
     },

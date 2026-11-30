@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
 import WeekView, { SchoolTimesForm } from './WeekView.jsx'
+import ReviewView from './ReviewView.jsx'
 import { useDay, useNow, useToast, useWide } from '../lib/hooks.js'
 import {
   addDays, autoTitle, BREAK_PRESETS, clock, dateLabel, kstToday, minutesText, progressText,
@@ -15,7 +16,8 @@ export default function ParentApp({ me }) {
   const [editing, setEditing] = useState(null) // null | 'new' | task
   const [showDefaults, setShowDefaults] = useState(false)
   const [showSchool, setShowSchool] = useState(false)
-  const [view, setView] = useState('day') // 'day' | 'week'
+  const [view, setView] = useState('day') // 'day' | 'week' | 'review'
+  const [wrong, setWrong] = useState([])
   const day = useDay(childId, date)
   const wide = useWide()
   const [toast, showToast] = useToast()
@@ -23,6 +25,15 @@ export default function ParentApp({ me }) {
   const timer = timerInfo(day.timer, now + day.offset)
 
   useEffect(() => { setEditing(null) }, [childId, date])
+
+  // 틀린 문제 (탭 숫자와 '같이 볼 문제' 화면에 사용)
+  const loadWrong = useCallback(() => {
+    if (!childId) return
+    api.getWrongItems(childId).then(setWrong).catch(() => {})
+  }, [childId])
+  useEffect(() => { setWrong([]); loadWrong() }, [loadWrong])
+  useEffect(() => api.subscribe(childId, loadWrong), [childId, loadWrong])
+  const pendingCount = wrong.filter((w) => w.status === 'pending').length
 
   const [confirmDel, setConfirmDel] = useState(null) // 한 번 더 눌러야 삭제
   async function remove(t) {
@@ -62,6 +73,9 @@ export default function ParentApp({ me }) {
         <div className="seg" role="tablist" aria-label="보기">
           <button role="tab" aria-selected={view === 'day'} className={view === 'day' ? 'on' : ''} onClick={() => setView('day')}>하루 과제</button>
           <button role="tab" aria-selected={view === 'week'} className={view === 'week' ? 'on' : ''} onClick={() => setView('week')}>주간 요약</button>
+          <button role="tab" aria-selected={view === 'review'} className={view === 'review' ? 'on' : ''} onClick={() => setView('review')}>
+            같이 볼 문제{pendingCount > 0 && <span className="badge" data-testid="pending-count">{pendingCount}</span>}
+          </button>
         </div>
         {view === 'day' && <div className="date-nav">
           <button className="btn btn-icon" aria-label="전날" onClick={() => setDate(addDays(date, -1))}>‹</button>
@@ -96,7 +110,9 @@ export default function ParentApp({ me }) {
           onSaved={() => { setShowSchool(false); showToast('하교 시간을 저장했어요.') }} />
       )}
 
-      {view === 'week' && child ? (
+      {view === 'review' && child ? (
+        <ReviewView key={child.id} child={child} items={wrong} reload={loadWrong} onToast={showToast} />
+      ) : view === 'week' && child ? (
         <WeekView key={child.id} child={child} onError={showToast}
           onOpenDay={(d) => { setDate(d); setView('day') }} />
       ) : <div className={wide ? 'split' : ''}>

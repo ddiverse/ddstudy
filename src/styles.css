@@ -178,3 +178,17 @@ h3 { font-size: 18px; margin: 0 0 8px; }
 .school-grid input { width: 100%; }
 @media (min-width: 760px) { .week .summary { max-width: 720px; } }
 .summary b { white-space: nowrap; font-size: clamp(16px, 4.8vw, 20px); }
+
+/* 틀린 문제 */
+.wrong-box { width: 100%; text-align: left; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+.wrong-box input { min-height: 48px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); font-size: 17px; min-width: 0; }
+.wrong-chip { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 4px 4px 4px 12px; font-weight: 600; }
+.center-row { justify-content: flex-start; }
+.badge { display: inline-block; min-width: 22px; height: 22px; line-height: 22px; margin-left: 6px; padding: 0 6px; border-radius: 11px; background: var(--danger); color: #fff; font-size: 13px; text-align: center; }
+.wrong-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.wrong-list li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.wrong-list .no { flex: 1; font-size: 18px; font-weight: 700; min-width: 0; }
+.btn-retry { color: #b24a1c; border-color: #ffd2c0; }
+.retry-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 600 17px/1.6 inherit; font-family: inherit; }
+.review details summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; }
+.toolbar .seg { flex-wrap: wrap; }

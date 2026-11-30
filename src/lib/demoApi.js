@@ -209,6 +209,35 @@ export function createDemoApi() {
       db.school = (db.school || []).filter((r) => r.child_id !== childId)
       for (let d = 1; d <= 7; d++) if (times[d]) db.school.push({ child_id: childId, weekday: d, dismiss_time: times[d] })
     }),
+    addWrongItems: (taskId, source, page, numbers) => tx((db) => {
+      const t = db.tasks.find((x) => x.id === taskId)
+      if (!t || !canAccess(db, t.child_id)) forbidden()
+      db.wrong = db.wrong || []
+      let n = 0
+      for (const raw of numbers) {
+        const no = String(raw).trim()
+        if (!no || no.length > 20) continue
+        db.wrong.push({ id: uid(), child_id: t.child_id, task_id: t.id, item_date: t.task_date, subject: t.subject,
+          source: source.trim().slice(0, 40), page: (page || '').trim().slice(0, 20), problem_no: no,
+          status: 'pending', checked_at: null, created_at: nowIso() })
+        if (++n >= 100) break
+      }
+      return n
+    }),
+    async getWrongItems(childId) {
+      const db = load()
+      if (!canAccess(db, childId)) forbidden()
+      return (db.wrong || []).filter((w) => w.child_id === childId)
+        .sort((a, b) => b.item_date.localeCompare(a.item_date) || a.created_at.localeCompare(b.created_at))
+    },
+    setWrongStatus: (ids, status) => tx((db) => {
+      if (meOf(db)?.role !== 'parent') forbidden()
+      ;(db.wrong || []).forEach((w) => { if (ids.includes(w.id)) Object.assign(w, { status, checked_at: status === 'pending' ? null : nowIso() }) })
+    }),
+    deleteWrongItem: (id) => tx((db) => {
+      if (meOf(db)?.role !== 'parent') forbidden()
+      db.wrong = (db.wrong || []).filter((w) => w.id !== id)
+    }),
     updateChild: (id, patch) => tx((db) => {
       if (meOf(db)?.role !== 'parent') forbidden()
       const c = db.children.find((x) => x.id === id)

@@ -102,3 +102,23 @@ do $$ begin
 exception when insufficient_privilege then null; end $$;
 select 'PASS: 아이는 하교 시간을 바꿀 수 없음';
 reset role;
+
+-- ===== 틀린 문제 =====
+set role authenticated;
+set request.jwt.claims = '{"email":"doyeon@test.com"}';
+select pg_temp.ok(add_wrong_items((select id from tasks where child_id='00000000-0000-4000-a000-000000000002' and subject='수학' limit 1), '매쓰플랫', '', array['3',' 7 ','','12']) = 3, '도연이 틀린 문제 3개 기록(빈 번호 무시)');
+select pg_temp.ok((select count(*) from wrong_items where status='pending') = 3, '도연은 자기 틀린 문제를 볼 수 있음');
+update wrong_items set status = 'ok';
+select pg_temp.ok((select count(*) from wrong_items where status='pending') = 3, '아이는 확인 상태를 바꿀 수 없음');
+do $$ begin
+  perform add_wrong_items((select id from tasks where child_id='00000000-0000-4000-a000-000000000001' limit 1), '쎈', '12', array['1']);
+  raise exception 'FAIL: 도연이 도진 과제에 틀린 문제 기록';
+exception when insufficient_privilege then null; end $$;
+select 'PASS: 도연은 도진 과제에 틀린 문제를 적을 수 없음';
+set request.jwt.claims = '{"email":"dojin@test.com"}';
+select pg_temp.ok((select count(*) from wrong_items) = 0, '도진은 도연 틀린 문제를 볼 수 없음');
+set request.jwt.claims = '{"email":"mom@test.com"}';
+update wrong_items set status = 'retry', checked_at = now() where problem_no = '7';
+update wrong_items set status = 'ok', checked_at = now() where problem_no in ('3', '12');
+select pg_temp.ok((select count(*) from wrong_items where status='retry') = 1 and (select count(*) from wrong_items where status='ok') = 2, '부모가 확인 완료·다시 풀기 표시');
+reset role;
