@@ -159,18 +159,20 @@ reset role;
 -- ===== 요일별 기본 과제 =====
 \i supabase/006_plan.sql
 \i supabase/006_plan.sql
-select pg_temp.ok((select count(*) from plan_items) = 26, '006 두 번 실행해도 도진 기본 세트 26장만');
-select pg_temp.ok((select sum(study_min) from plan_items where weekday = 1 and title like '수학%') = 40
-  and (select sum(study_min) from plan_items where weekday = 4 and title like '수학%') = 30, '수학 합계 월 40분, 목 30분');
+select pg_temp.ok((select count(*) from plan_items where child_id = '00000000-0000-4000-a000-000000000001') = 19, '006 두 번 실행해도 도진 기본 세트 19장만');
+select pg_temp.ok((select count(*) from plan_items where child_id = '00000000-0000-4000-a000-000000000002') = 27, '도연 기본 세트 27장');
+select pg_temp.ok((select sum(study_min) from plan_items where child_id = '00000000-0000-4000-a000-000000000002' and weekday = 4) = 85, '도연 목요일 공부 합계 85분');
+select pg_temp.ok((select sum(study_min) from plan_items where child_id = '00000000-0000-4000-a000-000000000001' and weekday = 1) = 90
+  and (select sum(study_min) from plan_items where child_id = '00000000-0000-4000-a000-000000000001' and weekday = 3) = 115, '도진 월 공부 90분(+쉬기 20 = 3:30~5:20), 수 115분');
 set role authenticated;
 set request.jwt.claims = '{"email":"doyeon@test.com"}';
-select pg_temp.ok((select count(*) from plan_items) = 0, '도연은 도진 기본 과제를 볼 수 없음');
+select pg_temp.ok((select count(*) from plan_items) = 27, '도연은 자기 기본 과제만 봄 (도진 것은 안 보임)');
 do $$ begin
   insert into plan_items (child_id, weekday, subject, title, target_amount, unit, study_min, break_min) values ('00000000-0000-4000-a000-000000000002', 1, '수학', '몰래', 1, '쪽', 10, 5);
   raise exception 'FAIL: 아이가 기본 과제 등록';
 exception when insufficient_privilege then null; end $$;
 select 'PASS: 아이는 기본 과제를 만들 수 없음';
 set request.jwt.claims = '{"email":"mom@test.com"}';
-update plan_items set study_min = 22 where weekday = 1 and title = '영어 문법 개념·문제 풀이';
-select pg_temp.ok((select study_min from plan_items where weekday = 1 and title = '영어 문법 개념·문제 풀이') = 22, '부모가 기본 과제 수정');
+update plan_items set study_min = 22 where weekday = 1 and title = '영어 문법 개념 1개와 문제 풀이';
+select pg_temp.ok((select study_min from plan_items where weekday = 1 and title = '영어 문법 개념 1개와 문제 풀이') = 22, '부모가 기본 과제 수정');
 reset role;

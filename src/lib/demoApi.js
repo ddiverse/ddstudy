@@ -48,7 +48,7 @@ function seed() {
       { id: uid(), child_id: DOYEON, subject: '수학', name: '쎈 수학 3-1', sort: 0, created_at: nowIso() },
       { id: uid(), child_id: DOYEON, subject: '수학', name: '디딤돌 기본 3-1', sort: 0, created_at: nowIso() },
     ],
-    plan: dojinPlan(DOJIN),
+    plan: [...dojinPlan(DOJIN), ...doyeonPlan(DOYEON)],
     school: [1, 2, 3, 4, 5].flatMap((d) => [
       { child_id: DOJIN, weekday: d, dismiss_time: d === 3 ? '14:30' : '15:20' },
       { child_id: DOYEON, weekday: d, dismiss_time: d === 3 ? '12:40' : '13:40' },
@@ -56,19 +56,38 @@ function seed() {
   }
 }
 
-// 도진이 기본 세트 (supabase/006_plan.sql 과 같은 내용)
-function dojinPlan(child_id) {
-  const M = { 1: 20, 2: 30, 3: 30, 4: 15, 5: 25, 6: 30, 7: 20 } // 수학 카드 하나 시간 (두 카드 합계의 반)
+// 도연이 기본 세트 (supabase/006_plan.sql 과 같은 내용)
+function doyeonPlan(child_id) {
+  const M = { 1: 25, 2: 20, 3: 25, 4: 25, 5: 20, 6: 25, 7: 15 }
   const out = []
   const add = (weekday, sort, subject, title, target_amount, unit, study_min, fill_daily = false) =>
     out.push({ id: uid(), child_id, weekday, sort, subject, title, target_amount, unit, study_min, break_min: 10, fill_daily, created_at: nowIso() })
   for (let d = 1; d <= 7; d++) {
-    add(d, 1, '수학', '수학 6-2 현행', 2, '쪽', M[d], true)
-    add(d, 2, '수학', '수학 중1 선행', 2, '쪽', M[d], true)
-    if (d === 1 || d === 3) add(d, 3, '영어', '영어 문법 개념·문제 풀이', d === 1 ? 20 : 25, '분', d === 1 ? 20 : 25)
-    if (d === 5) add(d, 3, '영어', '영어 문법 오답 복습', 25, '분', 25)
-    if (d === 2 || d === 6) add(d, 4, '국어 독해', '국어 독해 1지문 풀고 근거에 밑줄', 1, '지문', 20)
-    add(d, 5, '영어', '영단어 12개 익히고 예문에 써보기', 12, '단어', 30)
+    if (d === 7) add(d, 1, '수학', '수학 3-1 이번 주 틀린 문제 복습', 5, '문제', M[d], true)
+    else add(d, 1, '수학', '수학 3-1', 2, '쪽', M[d], true)
+    if (d <= 5) add(d, 2, '영어', '영어 파닉스 · 처음 보는 단어 3개 혼자 읽기', 3, '단어', 20)
+    else add(d, 2, '영어', '영어 파닉스 · 배운 규칙 복습', 20, '분', 20)
+    if (d === 2 || d === 6) add(d, 3, '국어 독해', '국어 독해 지문 1개 읽고 문제 풀기', 1, '지문', 15)
+    if (d === 4 || d === 6) add(d, 4, '한자', '한자 음과 뜻 읽고 써보기', 10, '분', 10)
+    if (d === 4 || d === 5) add(d, 5, '타자', '컴퓨터 타자 연습', 10, '분', 10)
+    add(d, 6, '책 읽기', '글책 읽고 공책에 1~2문장 쓰기', 20, '분', 20)
+  }
+  return out
+}
+
+// 도진이 기본 세트 (supabase/006_plan.sql 과 같은 내용)
+function dojinPlan(child_id) {
+  const M = { 1: 40, 2: 60, 3: 60, 4: 30, 5: 50, 6: 60, 7: 40 } // 수학 6-2 현행 + 중1 선행 한 카드
+  const out = []
+  const add = (weekday, sort, subject, title, target_amount, unit, study_min, fill_daily = false) =>
+    out.push({ id: uid(), child_id, weekday, sort, subject, title, target_amount, unit, study_min, break_min: 10, fill_daily, created_at: nowIso() })
+  for (let d = 1; d <= 7; d++) {
+    if (d === 4 || d === 7) add(d, 1, '수학', '수학 복습 (오답·대표 문제)', 5, '문제', M[d], true)
+    else add(d, 1, '수학', '수학 6-2 현행 + 중1 선행', 4, '쪽', M[d], true)
+    add(d, 2, '영어', '영단어 12개 익히고 예문에 써보기', 12, '단어', 30)
+    if (d === 1 || d === 3) add(d, 3, '영어', '영어 문법 개념 1개와 문제 풀이', d === 1 ? 20 : 25, '분', d === 1 ? 20 : 25)
+    if (d === 5) add(d, 3, '영어', '영어 문법 이번 주 오답 다시 풀기', 25, '분', 25)
+    if (d === 2 || d === 6) add(d, 3, '국어 독해', '국어 독해 지문 1개, 답의 근거에 밑줄', 1, '지문', 20)
   }
   return out
 }
@@ -78,7 +97,8 @@ function load() {
     const raw = localStorage.getItem(KEY)
     if (raw) {
       const db = JSON.parse(raw)
-      if (!db.plan) db.plan = dojinPlan(DOJIN) // 예전 미리보기 데이터에도 기본 세트 넣기
+      if (!db.plan) db.plan = [...dojinPlan(DOJIN), ...doyeonPlan(DOYEON)]
+      if (!db.plan.some((x) => x.child_id === DOYEON)) db.plan.push(...doyeonPlan(DOYEON)) // 예전 미리보기 데이터에도 기본 세트 넣기
       return db
     }
   } catch { /* ignore */ }
