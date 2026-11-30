@@ -246,3 +246,33 @@ h3 { font-size: 18px; margin: 0 0 8px; }
 .nb-questions li b { display: block; }
 .nb-questions li span { color: var(--muted); font-size: 15px; }
 .nb-format { background: var(--card); border: 1px dashed var(--line); border-radius: 12px; padding: 10px 12px; font-size: 16px; }
+
+/* 오늘 시간표 */
+.timeline { list-style: none; margin: 12px 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.tl-head { font-weight: 700; color: var(--muted); margin-top: 6px; }
+.tl-row { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: start; }
+.tl-time { font-size: 13px; line-height: 1.25; color: var(--muted); text-align: right; padding-top: 14px; white-space: pre-line; font-variant-numeric: tabular-nums; }
+.tl-thin .tl-time { padding-top: 4px; }
+.tl-card { width: 100%; }
+.tl-card.is-done { opacity: .7; }
+.tl-event { display: flex; align-items: center; gap: 12px; text-align: left; padding: 12px 14px; min-height: 52px; font-size: 17px; cursor: pointer; color: inherit; font: inherit; }
+.tl-event.selected { border: 2px solid var(--primary); padding: 11px 13px; }
+.tl-event.is-now { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
+.ev-meal, .ev-fun, .ev-sleep { background: var(--bg); }
+.tl-icon { font-size: 22px; }
+.tl-rest { color: var(--muted); font-size: 15px; padding: 2px 4px; border-left: 3px dotted var(--line); padding-left: 12px; }
+.tl-now { display: flex; align-items: center; gap: 8px; color: #e5484d; font-weight: 700; font-size: 14px; }
+.tl-now::before, .tl-now::after { content: ''; height: 2px; background: #e5484d; flex: 1; }
+.tl-now::before { flex: 0 0 52px; }
+
+/* 세부 카드 (아이폰: 아래에서 올라오는 카드) */
+.sheet-backdrop { position: fixed; inset: 0; background: rgba(15, 20, 30, .45); display: flex; align-items: flex-end; justify-content: center; z-index: 30; }
+.sheet { width: 100%; max-width: 640px; max-height: 88vh; overflow-y: auto; padding: 0 8px calc(8px + env(safe-area-inset-bottom)); }
+.sheet .card { border-radius: 22px 22px 16px 16px; }
+.detail-title { margin: 0; font-size: 24px; }
+.detail-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.detail-facts div { background: var(--bg); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.detail-facts span { color: var(--muted); font-size: 14px; }
+.detail-facts b { font-size: 18px; }
+.detail-icon { font-size: 44px; }
+.sheet-close { font-size: 17px; }

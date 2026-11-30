@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
 import { useDay, useNow, useToast, useWide } from '../lib/hooks.js'
 import {
+  buildTimeline, kstMinutes, minLabel,
   clock, dateLabel, kstToday, timeLabel, minutesText, progressText, taskStatus, timerInfo, STATUS_CLASS, amountText,
 } from '../lib/util.js'
 
@@ -15,6 +16,8 @@ export default function ChildApp({ me }) {
   const [busy, setBusy] = useState(false)
   const [toast, showToast] = useToast()
   const [arrival, setArrival] = useState(undefined) // undefined=불러오는 중, null=기록 없음
+  const [events, setEvents] = useState([])
+  useEffect(() => { api.getDayEvents(me.child_id).then(setEvents).catch(() => setEvents([])) }, [me.child_id])
   const loadArrival = () => api.getArrivals(me.child_id, date, date)
     .then((rows) => setArrival(rows[0]?.arrived_at || null)).catch(() => setArrival(null))
   useEffect(() => { loadArrival() }, [me.child_id, date])
@@ -57,11 +60,18 @@ export default function ChildApp({ me }) {
   }
 
   const listLocked = !!panel
-  const sel = day.tasks.find((t) => t.id === selected)
+  const tl = buildTimeline({ date, tasks: day.tasks, events, arrival })
+  const allRows = [...tl.free, ...tl.rows]
+  const selRow = allRows.find((r) => r.key === selected)
+  const nowMin = kstMinutes(now + day.offset)
 
-  const list = (
-    <TaskList tasks={day.tasks} timer={timer} selected={selected} locked={listLocked}
-      onSelect={(id) => setSelected(id === selected ? null : id)} />
+  const detail = selRow && (
+    <DetailCard row={selRow} timer={timer} busy={busy} locked={listLocked}
+      onStart={(task) => start(task)} onClose={() => setSelected(null)} />
+  )
+  const list = day.loading && !day.tasks.length ? <p className="muted">불러오는 중…</p> : (
+    <Timeline tl={tl} timer={timer} selected={selected} nowMin={nowMin}
+      onSelect={(key) => setSelected(key === selected ? null : key)} />
   )
 
   return (
@@ -91,12 +101,11 @@ export default function ChildApp({ me }) {
 
       {wide ? (
         <div className="split">
-          <section className="split-left">{day.loading && !day.tasks.length ? <p className="muted">불러오는 중…</p> : list}</section>
+          <section className="split-left">{list}</section>
           <section className="split-right">
-            {panel || (
+            {panel || detail || (
               <div className="card panel center col gap">
-                <p className="big-text">{sel ? sel.title : '먼저 할 공부를 골라요'}</p>
-                <button className="btn btn-primary btn-xl" disabled={!sel || busy} onClick={() => start(sel)}>공부 시작</button>
+                <p className="big-text">시간표에서 할 일을 눌러 보세요</p>
               </div>
             )}
           </section>
@@ -105,12 +114,12 @@ export default function ChildApp({ me }) {
         <section>{panel}</section>
       ) : (
         <>
-          {day.loading && !day.tasks.length ? <p className="muted">불러오는 중…</p> : list}
-          <div className="bottom-bar">
-            <button className="btn btn-primary btn-xl" disabled={!sel || busy} onClick={() => start(sel)}>
-              {sel ? `${sel.subject} 공부 시작` : '할 공부를 골라요'}
-            </button>
-          </div>
+          {list}
+          {detail && (
+            <div className="sheet-backdrop" onClick={() => setSelected(null)}>
+              <div className="sheet" role="dialog" aria-label="자세히 보기" onClick={(e) => e.stopPropagation()}>{detail}</div>
+            </div>
+          )}
         </>
       )}
       {toast && <div className="toast" role="status">{toast}</div>}
@@ -161,34 +170,136 @@ function Summary({ tasks }) {
   )
 }
 
-function TaskList({ tasks, timer, selected, locked, onSelect }) {
-  if (!tasks.length) return <div className="card muted">오늘은 등록된 공부가 없어요.</div>
+const EVENT_ICON = { arrive: '🏠', fixed: '🏛️', meal: '🍚', fun: '📺', sleep: '🌙' }
+
+function rangeText(r) {
+  if (r.start == null) return '편한 시간에'
+  return r.end != null ? `${minLabel(r.start)} ~ ${minLabel(r.end).replace(/^오[전후] /, '')}` : minLabel(r.start)
+}
+
+// 오늘 시간표: 시각 순서대로 카드. 할 일·일정 카드를 누르면 세부 카드가 열림
+function Timeline({ tl, timer, selected, nowMin, onSelect }) {
+  const rows = tl.rows
+  const nowAt = rows.findIndex((r) => r.start > nowMin)
+  const nowLine = (
+    <li key="now" className="tl-now" data-testid="now-line"><span>지금 {minLabel(nowMin)}</span></li>
+  )
+  const items = []
+  if (tl.free.length) {
+    items.push(<li key="free-h" className="tl-head">편한 시간에 해요</li>)
+    for (const r of tl.free) items.push(<TimelineRow key={r.key} r={r} timer={timer} selected={selected} onSelect={onSelect} nowMin={nowMin} />)
+    if (rows.length) items.push(<li key="day-h" className="tl-head">오늘 일정</li>)
+  }
+  rows.forEach((r, i) => {
+    if (i === nowAt) items.push(nowLine)
+    items.push(<TimelineRow key={r.key} r={r} timer={timer} selected={selected} onSelect={onSelect} nowMin={nowMin} />)
+  })
+  if (nowAt === -1 && rows.length) items.push(nowLine)
+  if (!items.length) return <div className="card muted">오늘은 등록된 공부가 없어요.</div>
+  return <ul className="timeline" data-testid="timeline">{items}</ul>
+}
+
+function TimelineRow({ r, timer, selected, onSelect, nowMin }) {
+  const time = <div className="tl-time">{r.start != null ? minLabel(r.start).replace(' ', '\n') : ''}</div>
+  if (r.type === 'rest' || r.type === 'break') {
+    const home = r.type === 'rest'
+    return (
+      <li className="tl-row tl-thin">
+        {home ? <div className="tl-time" /> : time}
+        <div className="tl-rest">☕ {home ? `집에 와서 쉬기 ${r.end - r.start}분` : `쉬기 ${r.end - r.start}분`}</div>
+      </li>
+    )
+  }
+  if (r.type === 'task') {
+    const t = r.task
+    const st = taskStatus(t, timer)
+    const pct = Math.min(100, Math.round((t.done_amount / t.target_amount) * 100))
+    return (
+      <li className="tl-row">
+        {time}
+        <button className={`card task tl-card ${selected === r.key ? 'selected' : ''} ${st === '완료' ? 'is-done' : ''}`}
+          aria-pressed={selected === r.key} onClick={() => onSelect(r.key)}>
+          <div className="row between">
+            <span className="chip">{t.subject}</span>
+            <span className={`status ${STATUS_CLASS[st]}`}>{st}</span>
+          </div>
+          <div className="task-title">{t.title}</div>
+          <div className="muted small">{r.start != null ? `${rangeText(r)} · ` : ''}공부 {t.study_min}분</div>
+          {(t.done_amount > 0 || t.study_seconds > 0) && (
+            <>
+              <div className="bar"><div style={{ width: `${pct}%` }} /></div>
+              <div className="small">{minutesText(t.study_seconds)} 공부 · {progressText(t)}</div>
+            </>
+          )}
+        </button>
+      </li>
+    )
+  }
+  const e = r.event
+  const title = r.type === 'arrive' ? (r.actual ? '집에 왔어요' : '집에 와요') : e.title
+  const kind = r.type === 'arrive' ? 'arrive' : e.kind
+  const isNow = r.end != null && r.start <= nowMin && nowMin < r.end
   return (
-    <ul className="task-list">
-      {tasks.map((t) => {
-        const st = taskStatus(t, timer)
-        const pct = Math.min(100, Math.round((t.done_amount / t.target_amount) * 100))
-        return (
-          <li key={t.id}>
-            <button className={`card task ${selected === t.id ? 'selected' : ''}`} disabled={locked}
-              aria-pressed={selected === t.id} onClick={() => onSelect(t.id)}>
-              <div className="row between">
-                <span className="chip">{t.subject}</span>
-                <span className={`status ${STATUS_CLASS[st]}`}>{st}</span>
-              </div>
-              <div className="task-title">{t.title}</div>
-              <div className="muted small">공부 {t.study_min}분 · 쉬기 {t.break_min}분</div>
-              {(t.done_amount > 0 || t.study_seconds > 0) && (
-                <>
-                  <div className="bar"><div style={{ width: `${pct}%` }} /></div>
-                  <div className="small">{minutesText(t.study_seconds)} 공부 · {progressText(t)}</div>
-                </>
-              )}
-            </button>
-          </li>
-        )
-      })}
-    </ul>
+    <li className="tl-row">
+      {time}
+      <button className={`card tl-card tl-event ev-${kind} ${selected === r.key ? 'selected' : ''} ${isNow ? 'is-now' : ''}`}
+        aria-pressed={selected === r.key} onClick={() => onSelect(r.key)}>
+        <span className="tl-icon" aria-hidden="true">{EVENT_ICON[kind]}</span>
+        <span className="grow">
+          <b>{title}</b>
+          <span className="muted small"> {rangeText(r)}</span>
+        </span>
+      </button>
+    </li>
+  )
+}
+
+// 세부 카드: 할 일이면 공부 시작, 일정이면 시간과 메모
+function DetailCard({ row, timer, busy, locked, onStart, onClose }) {
+  const close = <button className="btn-link sheet-close" onClick={onClose}>닫기</button>
+  if (row.type === 'task') {
+    const t = row.task
+    const st = taskStatus(t, timer)
+    const other = timer && !(timer.kind === 'study' && timer.task_id === t.id)
+    return (
+      <div className="card panel col gap detail" data-testid="detail">
+        <div className="row between"><span className="chip">{t.subject}</span>{close}</div>
+        <h2 className="detail-title">{t.title}</h2>
+        <div className="detail-facts">
+          <div><span>언제</span><b>{rangeText(row)}</b></div>
+          <div><span>목표</span><b>{amountText(t.target_amount, t.unit)}</b></div>
+          <div><span>공부</span><b>{t.study_min}분</b></div>
+          <div><span>쉬기</span><b>{t.break_min}분</b></div>
+        </div>
+        {(t.done_amount > 0 || t.study_seconds > 0) && (
+          <div className="muted">{minutesText(t.study_seconds)} 공부 · {progressText(t)} · {st}</div>
+        )}
+        {isNotebookTask(t) && <NotebookGuide startOpen />}
+        <button className="btn btn-primary btn-xl" disabled={busy || locked || !!other} onClick={() => onStart(t)}>
+          {st === '완료' ? '한 번 더 공부하기' : st === '일부 완료' ? '이어서 공부 시작' : '공부 시작'}
+        </button>
+        {other && <p className="muted small center-text">다른 타이머가 켜져 있어요.</p>}
+      </div>
+    )
+  }
+  const e = row.event
+  const kind = row.type === 'arrive' ? 'arrive' : e.kind
+  const title = row.type === 'arrive' ? (row.actual ? '집에 왔어요' : '집에 와요') : e.title
+  const extra = {
+    arrive: '집에 오면 30분 쉬고 첫 공부를 시작해요.',
+    meal: '맛있게 먹어요!',
+    fun: '공부를 다 했으면 마음 편히 봐요.',
+    sleep: '내일을 위해 푹 자요.',
+  }[kind]
+  return (
+    <div className="card panel col gap detail center-text" data-testid="detail">
+      <div className="row between"><span /> {close}</div>
+      <div className="detail-icon" aria-hidden="true">{EVENT_ICON[kind]}</div>
+      <h2 className="detail-title">{title}</h2>
+      <p className="big-text">{rangeText(row)}</p>
+      {e?.note && <p>{e.note}</p>}
+      {extra && <p className="muted">{extra}</p>}
+    </div>
   )
 }
 
@@ -297,8 +408,8 @@ export const NOTEBOOK_QUESTIONS = [
   ['읽고 나서 더 궁금해진 것은 무엇인가요?', '어떤 부분을 읽다가 그게 궁금해졌는지 써 보세요.'],
 ]
 
-function NotebookGuide() {
-  const [open, setOpen] = useState(false)
+function NotebookGuide({ startOpen = false }) {
+  const [open, setOpen] = useState(startOpen)
   if (!open) {
     return <button className="btn btn-big" onClick={() => setOpen(true)}>📒 다 읽었으면 공책에 쓸 질문 보기</button>
   }

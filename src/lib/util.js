@@ -116,3 +116,55 @@ export const MATHFLAT = '매쓰플랫'
 export function sourceLabel(w) {
   return w.page ? `${w.source} ${w.page}쪽` : w.source
 }
+
+// ---------- 시간표 ----------
+export const toMin = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m }
+export const minLabel = (m) => timeLabel(`${Math.floor(m / 60) % 24}:${String(m % 60).padStart(2, '0')}`)
+export function weekdayOf(ymd) { // 1=월 … 7=일
+  const [y, m, d] = ymd.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay() || 7
+}
+export function kstMinutes(nowMs) {
+  const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false })
+    .format(new Date(nowMs)).split(':').map(Number)
+  return (h % 24) * 60 + m
+}
+
+// 오늘 시간표 만들기
+// - 평일: 집 도착(실제 기록 또는 예정 시각) → 30분 쉬기 → 과제를 순서대로, 과제 사이 쉬기
+// - 학원·저녁·넷플릭스처럼 끝 시각이 있는 일정과 겹치면 그 일정 뒤로 미룸
+// - 주말이나 도착 시각을 모르면 과제는 '편한 시간에'로 시각 없이 보여줌
+export function buildTimeline({ date, tasks, events, arrival, homeBreakMin = 30 }) {
+  const wd = weekdayOf(date)
+  const evs = events.filter((e) => e.weekday === wd)
+  const arriveEv = evs.find((e) => e.kind === 'arrive')
+  const rows = []
+  for (const e of evs) {
+    if (e.kind === 'arrive') continue
+    rows.push({ key: `e-${e.id}`, type: 'event', start: toMin(e.start_time), end: e.end_time ? toMin(e.end_time) : null, event: e })
+  }
+  const sorted = [...tasks].sort((a, b) => a.sort - b.sort)
+  const arriveMin = wd <= 5 ? (arrival ? toMin(arrival) : arriveEv ? toMin(arriveEv.start_time) : null) : null
+  if (arriveMin == null) {
+    rows.sort((a, b) => a.start - b.start)
+    return { timed: false, free: sorted.map((t) => ({ key: `t-${t.id}`, type: 'task', start: null, end: null, task: t })), rows }
+  }
+  rows.push({ key: 'arrive', type: 'arrive', start: arriveMin, end: null, actual: !!arrival, event: arriveEv || null })
+  rows.push({ key: 'home-rest', type: 'rest', start: arriveMin, end: arriveMin + homeBreakMin })
+  const blocks = evs.filter((e) => e.end_time && e.kind !== 'arrive').map((e) => [toMin(e.start_time), toMin(e.end_time)])
+  const clash = (s, e) => blocks.find(([bs, be]) => s < be && e > bs)
+  let cur = arriveMin + homeBreakMin
+  sorted.forEach((t, i) => {
+    let s = cur, b
+    while ((b = clash(s, s + t.study_min))) s = b[1]
+    rows.push({ key: `t-${t.id}`, type: 'task', start: s, end: s + t.study_min, task: t })
+    cur = s + t.study_min
+    if (i < sorted.length - 1 && t.break_min > 0) {
+      if (!clash(cur, cur + t.break_min)) rows.push({ key: `b-${t.id}`, type: 'break', start: cur, end: cur + t.break_min })
+      cur += t.break_min
+    }
+  })
+  const order = { arrive: 0, rest: 1 }
+  rows.sort((a, b) => a.start - b.start || (order[a.type] ?? 2) - (order[b.type] ?? 2))
+  return { timed: true, free: [], rows }
+}

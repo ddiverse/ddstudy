@@ -45,7 +45,7 @@ try {
   }
   async function studyStart(p, title) {
     await card(p, title).click()
-    await p.locator('.bottom-bar button, .split-right .btn-xl').first().click()
+    await p.locator('.sheet .btn-xl, .split-right .btn-xl').first().click()
     await p.getByRole('button', { name: '공부 끝내기' }).waitFor()
   }
   function isWeekdayKst() {
@@ -54,7 +54,7 @@ try {
   }
   async function studyAndRecord(p, title, amount) {
     await card(p, title).click()
-    await p.locator('.bottom-bar button, .split-right .btn-xl').first().click()
+    await p.locator('.sheet .btn-xl, .split-right .btn-xl').first().click()
     await p.getByRole('button', { name: '공부 끝내기' }).click()
     await p.getByLabel('끝낸 분량').fill(String(amount))
     await p.getByRole('button', { name: '기록하기' }).click()
@@ -104,7 +104,7 @@ try {
 
   // 시나리오 4
   await card(phone, '국어 독해').click()
-  await phone.locator('.bottom-bar button').click()
+  await phone.locator('.sheet .btn-xl').click()
   await pad.getByTestId('remaining').waitFor({ timeout: 3000 })
   check('4-1. 아이폰에서 시작한 타이머가 아이패드에 보임', (await pad.locator('h2', { hasText: '국어 독해' }).count()) === 1)
   const live = await mom.locator('.ptask', { hasText: '국어 독해' }).locator('.status').textContent()
@@ -142,7 +142,7 @@ try {
   await resetDemo(ctx3)
   const yeon = await open(ctx3, '도연')
   await card(yeon, '영어 단어 5개 읽기').click()
-  await yeon.locator('.bottom-bar button').click()
+  await yeon.locator('.sheet .btn-xl').click()
   await yeon.getByTestId('remaining').waitFor()
   await yeon.screenshot({ path: `${SHOTS}/iphone-study-timer.png` })
   await yeon.getByRole('button', { name: '공부 끝내기' }).click()
@@ -158,7 +158,7 @@ try {
   check('3. 도연이 일찍 끝내고 분량 기록 → 휴식 시작', r3.includes('5/5개 · 완료') && /^(10:00|09:5\d)$/.test(restLeft), `${r3}, 휴식 ${restLeft}`)
   await yeon.getByRole('button', { name: '쉬기 끝내기' }).click()
   await yeon.locator('.task').first().waitFor()
-  check('3-1. 쉬기 끝내기 → 오늘 할 일로 돌아와 다음 과제 고르기', (await yeon.locator('.bottom-bar').count()) === 1)
+  check('3-1. 쉬기 끝내기 → 오늘 할 일로 돌아와 다음 과제 고르기', (await yeon.getByTestId('timeline').count()) === 1)
   check('6-UI. 도연 화면에는 도연 과제만 보임', (await yeon.locator('.task', { hasText: '국어 독해' }).count()) === 0)
   await ctx3.close()
 
@@ -170,7 +170,7 @@ try {
   await p5.goto(URL)
   await p5.getByRole('button', { name: '도진 화면 보기' }).click()
   await card(p5, '수학 6문제 풀기').click()
-  await p5.locator('.bottom-bar button').click()
+  await p5.locator('.sheet .btn-xl').click()
   await p5.getByTestId('remaining').waitFor()
   await p5.clock.runFor(10 * 60 * 1000)
   await p5.reload()
@@ -224,7 +224,7 @@ try {
   // 도연이 오늘 과제 3개를 모두 끝냄
   for (const title of ['수학 6문제 풀기', '영어 단어 5개 읽기', '책 15분 읽기']) {
     await card(kid8, title).click()
-    await kid8.locator('.bottom-bar button').click()
+    await kid8.locator('.sheet .btn-xl').click()
     await kid8.getByRole('button', { name: '공부 끝내기' }).click()
     await kid8.getByRole('button', { name: /다 했어요/ }).click()
     await kid8.getByRole('button', { name: '기록하기' }).click()
@@ -256,7 +256,7 @@ try {
   await resetDemo(ctx9)
   const kid9 = await open(ctx9, '도연')
   await card(kid9, '수학 6문제 풀기').click()
-  await kid9.locator('.bottom-bar button').click()
+  await kid9.locator('.sheet .btn-xl').click()
   await kid9.getByRole('button', { name: '공부 끝내기' }).click()
   await kid9.getByLabel('끝낸 분량').fill('6')
   const noWrong = (await kid9.getByRole('button', { name: /틀린 문제/ }).count()) === 0
@@ -271,7 +271,7 @@ try {
   await resetDemo(ctx10)
   const kid10 = await open(ctx10, '도진')
   await card(kid10, '수학 6문제 풀기').click()
-  await kid10.locator('.bottom-bar button, .split-right .btn-xl').first().click()
+  await kid10.locator('.sheet .btn-xl, .split-right .btn-xl').first().click()
   await kid10.getByTestId('remaining').waitFor()
   const mom10 = await ctx10.newPage()
   await mom10.goto(URL)
@@ -378,7 +378,7 @@ try {
       await pad.screenshot({ path: `${SHOTS}/ipad-home-break.png` })
       check('H-1. 평일 집에 왔어요 → 30분 쉬기가 아이폰·아이패드에 같이 보임', /^(30:00|29:\d\d)$/.test(t1) && t1 === t2, `${t1} / ${t2}`)
       await pad.getByRole('button', { name: '쉬기 끝내기' }).click()
-      await phone.getByRole('button', { name: '할 공부를 골라요' }).waitFor()
+      await phone.getByTestId('timeline').waitFor()
       check('H-2. 아이패드에서 쉬기 끝내기 → 아이폰도 오늘 할 일로', true)
       // 도착 시간을 다시 고쳐도 쉬기가 또 켜지지 않음
       await phone.getByRole('button', { name: '고치기' }).click()
@@ -406,7 +406,19 @@ try {
       localStorage.setItem(k, JSON.stringify(d))
     })
     await kid.reload(); await kid.waitForSelector('h1')
-    await studyStart(kid, '글책 읽고 공책에')
+    // 시간표: 일정 카드를 누르면 세부 카드
+    await kid.getByTestId('timeline').locator('.tl-event', { hasText: '넷플릭스' }).click()
+    const evd = await kid.getByTestId('detail').textContent()
+    await kid.screenshot({ path: `${SHOTS}/iphone-timeline-event.png` })
+    check('T-1. 시간표에서 넷플릭스를 누르면 세부 카드(오후 8:30 ~ 9:30)', evd.includes('오후 8:30 ~ 9:30'), evd)
+    await kid.getByRole('button', { name: '닫기' }).click()
+    await kid.screenshot({ path: `${SHOTS}/iphone-timeline.png`, fullPage: true })
+    await card(kid, '글책 읽고 공책에').click()
+    const nd = await kid.getByTestId('detail').locator('.nb-questions li').count()
+    await kid.screenshot({ path: `${SHOTS}/iphone-timeline-detail.png` })
+    check('T-2. 글책 카드를 누르면 세부 카드에 질문 5개와 공부 시작 버튼', nd === 5 && await kid.locator('.sheet .btn-xl').isVisible(), `질문 ${nd}개`)
+    await kid.locator('.sheet .btn-xl').click()
+    await kid.getByRole('button', { name: '공부 끝내기' }).waitFor()
     await kid.getByRole('button', { name: /공책에 쓸 질문 보기/ }).click()
     const n = await kid.locator('.nb-questions li').count()
     const fmt = await kid.locator('.nb-format').textContent()
@@ -430,7 +442,7 @@ try {
     const kid = await open(c, '도진')
     await kid.screenshot({ path: `${SHOTS}/${name}-child-list.png` })
     await card(kid, '수학 6문제 풀기').click()
-    const startBtn = kid.locator('.bottom-bar button, .split-right .btn-xl').first()
+    const startBtn = kid.locator('.sheet .btn-xl, .split-right .btn-xl').first()
     const sb = await startBtn.boundingBox()
     const vp = kid.viewportSize()
     await startBtn.click()

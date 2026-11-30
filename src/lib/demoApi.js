@@ -3,7 +3,9 @@
 // 규칙은 supabase/schema.sql 의 서버 함수와 같게 맞췄다.
 import { kstToday } from './util.js'
 
-const KEY = 'ddstudy-demo-db-v1'
+// 시안(미리보기) 빌드: 오늘 요일의 실제 기본 과제로 시작하고, 예전 시안 데이터와 섞이지 않게 따로 저장
+const PREVIEW_PLAN = import.meta.env.VITE_PREVIEW_PLAN === '1'
+const KEY = PREVIEW_PLAN ? 'ddstudy-preview-db-v3' : 'ddstudy-demo-db-v1'
 const SESSION_KEY = 'ddstudy-demo-user'
 const DOJIN = 'demo-child-dojin'
 const DOYEON = 'demo-child-doyeon'
@@ -22,7 +24,7 @@ function seed() {
     id: uid(), child_id, task_date: today, subject, title, target_amount, unit, study_min, break_min: 10,
     done_amount: 0, study_seconds: 0, sort, created_at: nowIso(), updated_at: nowIso(),
   })
-  return {
+  const db = {
     children: [
       { id: DOJIN, name: '도진', default_study_min: 45, default_break_min: 10, sort: 1 },
       { id: DOYEON, name: '도연', default_study_min: 45, default_break_min: 10, sort: 2 },
@@ -49,11 +51,41 @@ function seed() {
       { id: uid(), child_id: DOYEON, subject: '수학', name: '디딤돌 기본 3-1', sort: 0, created_at: nowIso() },
     ],
     plan: [...dojinPlan(DOJIN), ...doyeonPlan(DOYEON)],
+    events: dayEvents(DOJIN, DOYEON),
     school: [1, 2, 3, 4, 5].flatMap((d) => [
       { child_id: DOJIN, weekday: d, dismiss_time: d === 3 ? '14:30' : '15:20' },
       { child_id: DOYEON, weekday: d, dismiss_time: d === 3 ? '12:40' : '13:40' },
     ]),
   }
+  if (PREVIEW_PLAN) {
+    const [y, m, d] = today.split('-').map(Number)
+    const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay() || 7
+    db.tasks = db.plan.filter((p) => p.weekday === wd).map((p) => ({
+      ...t(p.child_id, p.subject, p.title, p.target_amount, p.unit, p.study_min, p.sort), break_min: p.break_min,
+    }))
+  }
+  return db
+}
+
+// 고정 일정 (supabase/008_day_events.sql 과 같은 내용)
+function dayEvents(DJ, DY) {
+  const out = []
+  const ev = (child_id, weekday, kind, title, note, start_time, end_time = null) =>
+    out.push({ id: uid(), child_id, weekday, kind, title, note, start_time: start_time + ':00', end_time: end_time && end_time + ':00' })
+  ev(DJ, 1, 'arrive', '집에 와요', '', '15:00')
+  ev(DJ, 1, 'fixed', '역사 수업', '5:20에 공부를 끝내고 10분 동안 출발 준비', '17:30', '19:10')
+  ev(DJ, 1, 'meal', '저녁 식사', '역사 수업 끝나고 와서 먹어요', '19:10', '20:00')
+  ev(DJ, 2, 'arrive', '집에 와요', '줄넘기 끝나고', '16:10')
+  ev(DJ, 3, 'arrive', '집에 와요', '1:40 하교, 줄넘기 끝나고', '16:10')
+  ev(DJ, 4, 'arrive', '집에 와요', '줄넘기, 논술 끝나고', '18:00')
+  ev(DJ, 5, 'arrive', '집에 와요', '방과후 수업 끝나고', '16:20')
+  for (let d = 2; d <= 7; d++) ev(DJ, d, 'meal', '저녁 식사', '30분~1시간', '19:00', '20:00')
+  for (let d = 1; d <= 7; d++) { ev(DJ, d, 'fun', '넷플릭스', '', '20:30', '21:30'); ev(DJ, d, 'sleep', '잘 시간', '', '22:30') }
+  for (let d = 1; d <= 3; d++) ev(DY, d, 'arrive', '집에 와요', '줄넘기 끝나고', '16:00')
+  ev(DY, 4, 'arrive', '집에 와요', '', '13:40')
+  ev(DY, 5, 'arrive', '집에 와요', '오빠와 함께', '16:20')
+  for (let d = 1; d <= 7; d++) { ev(DY, d, 'meal', '저녁 식사', '30분~1시간', '19:00', '20:00'); ev(DY, d, 'fun', '넷플릭스', '', '20:30', '21:30') }
+  return out
 }
 
 // 도연이 기본 세트 (supabase/006_plan.sql 과 같은 내용)
@@ -99,6 +131,7 @@ function load() {
       const db = JSON.parse(raw)
       if (!db.plan) db.plan = [...dojinPlan(DOJIN), ...doyeonPlan(DOYEON)]
       if (!db.plan.some((x) => x.child_id === DOYEON)) db.plan.push(...doyeonPlan(DOYEON)) // 예전 미리보기 데이터에도 기본 세트 넣기
+      if (!db.events) db.events = dayEvents(DOJIN, DOYEON)
       return db
     }
   } catch { /* ignore */ }
@@ -286,6 +319,11 @@ export function createDemoApi() {
       db.timers.push(a)
       return { ok: true, timer: a }
     }),
+    async getDayEvents(childId) {
+      const db = load()
+      if (!canAccess(db, childId)) forbidden()
+      return (db.events || []).filter((e) => e.child_id === childId)
+    },
     async getArrivals(childId, from, to) {
       const db = load()
       if (!canAccess(db, childId)) forbidden()

@@ -208,3 +208,18 @@ select case when extract(isodow from now() at time zone 'Asia/Seoul') > 5 then '
 set request.jwt.claims = '{"email":"doyeon@test.com"}';
 select pg_temp.ok((finish_break((select id from active_timers limit 1))->>'ok')::boolean or not exists (select 1 from active_timers), '쉬기 끝내기');
 reset role;
+
+-- ===== 고정 일정 (시간표) =====
+\i supabase/008_day_events.sql
+\i supabase/008_day_events.sql
+select pg_temp.ok((select count(*) from day_events where child_id = '00000000-0000-4000-a000-000000000001') = 27, '008 두 번 실행해도 도진 고정 일정 27개만');
+select pg_temp.ok((select count(*) from day_events where child_id = '00000000-0000-4000-a000-000000000002') = 19, '도연 고정 일정 19개');
+set role authenticated;
+set request.jwt.claims = '{"email":"doyeon@test.com"}';
+select pg_temp.ok((select count(*) from day_events) = 19, '도연은 자기 일정만 봄');
+do $$ begin
+  insert into day_events (child_id, weekday, kind, title, start_time) values ('00000000-0000-4000-a000-000000000002', 1, 'fun', '몰래', '10:00');
+  raise exception 'FAIL: 아이가 일정 등록';
+exception when insufficient_privilege then null; end $$;
+select 'PASS: 아이는 고정 일정을 바꿀 수 없음';
+reset role;

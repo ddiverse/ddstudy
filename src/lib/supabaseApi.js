@@ -97,6 +97,9 @@ export function createSupabaseApi(url, key) {
     },
     async deleteWrongItem(id) { check(await sb.from('wrong_items').delete().eq('id', id)) },
     // 요일별 기본 과제
+    async getDayEvents(childId) {
+      return check(await sb.from('day_events').select('*').eq('child_id', childId).order('weekday').order('start_time'))
+    },
     async getPlan(childId) {
       return check(await sb.from('plan_items').select('*').eq('child_id', childId).order('weekday').order('sort').order('created_at'))
     },
