@@ -9,6 +9,6 @@ create or replace function auth.jwt() returns jsonb language sql stable as $$
 $$;
 grant usage on schema auth, public to anon, authenticated;
 grant execute on function auth.jwt() to anon, authenticated;
-alter default privileges in schema public grant all on tables to anon, authenticated;
+-- 새 Supabase 프로젝트처럼 테이블 권한은 자동으로 주지 않음
 alter default privileges in schema public grant all on functions to anon, authenticated;
 create publication supabase_realtime;

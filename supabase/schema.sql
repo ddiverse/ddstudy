@@ -128,6 +128,11 @@ create policy logs_read on public.study_logs for select to authenticated using (
 drop policy if exists timers_read on public.active_timers;
 create policy timers_read on public.active_timers for select to authenticated using (public.can_access_child(child_id));
 
+-- 테이블 사용 권한 (새 Supabase 프로젝트는 자동으로 주지 않으므로 직접 지정). 실제 접근 범위는 위 RLS 가 결정.
+grant usage on schema public to authenticated;
+grant select on public.children, public.family_members, public.tasks, public.study_logs, public.active_timers to authenticated;
+grant insert, update, delete on public.tasks to authenticated;
+grant update on public.children to authenticated;
 revoke insert, update, delete on public.study_logs, public.active_timers, public.family_members from anon, authenticated;
 revoke all on public.children, public.family_members, public.tasks, public.study_logs, public.active_timers from anon;
 
