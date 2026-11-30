@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
-import WeekView, { SchoolTimesForm } from './WeekView.jsx'
+import WeekView from './WeekView.jsx'
 import ReviewView from './ReviewView.jsx'
 import BooksForm from './BooksForm.jsx'
 import { useDay, useNow, useToast, useWide } from '../lib/hooks.js'
 import {
   addDays, autoTitle, BREAK_PRESETS, clock, dateLabel, kstToday, minutesText, progressText,
-  STATUS_CLASS, STUDY_PRESETS, SUBJECTS, taskStatus, timerInfo, UNITS,
+  STATUS_CLASS, STUDY_PRESETS, SUBJECTS, taskStatus, timeLabel, timerInfo, UNITS,
 } from '../lib/util.js'
 
 export default function ParentApp({ me }) {
@@ -16,7 +16,6 @@ export default function ParentApp({ me }) {
   const [date, setDate] = useState(kstToday())
   const [editing, setEditing] = useState(null) // null | 'new' | task
   const [showDefaults, setShowDefaults] = useState(false)
-  const [showSchool, setShowSchool] = useState(false)
   const [showBooks, setShowBooks] = useState(false)
   const [view, setView] = useState('day') // 'day' | 'week' | 'review'
   const [wrong, setWrong] = useState([])
@@ -36,6 +35,15 @@ export default function ParentApp({ me }) {
   useEffect(() => { setWrong([]); loadWrong() }, [loadWrong])
   useEffect(() => api.subscribe(childId, loadWrong), [childId, loadWrong])
   const pendingCount = wrong.filter((w) => w.status === 'pending').length
+
+  // 그날 아이가 기록한 집 도착 시간
+  const [arrivedAt, setArrivedAt] = useState(null)
+  const loadArrival = useCallback(() => {
+    if (!childId) return
+    api.getArrivals(childId, date, date).then((r) => setArrivedAt(r[0]?.arrived_at || null)).catch(() => {})
+  }, [childId, date])
+  useEffect(() => { setArrivedAt(null); loadArrival() }, [loadArrival])
+  useEffect(() => { const id = setInterval(loadArrival, 30000); return () => clearInterval(id) }, [loadArrival])
 
   const [confirmDel, setConfirmDel] = useState(null) // 한 번 더 눌러야 삭제
   async function remove(t) {
@@ -94,9 +102,8 @@ export default function ParentApp({ me }) {
         <div className="defaults row between wrap">
           <span className="muted">{child.name} 기본값: 공부 {child.default_study_min}분 · 쉬기 {child.default_break_min}분</span>
           <span className="row gap">
-            <button className="btn-link" onClick={() => { setShowBooks(!showBooks); setShowSchool(false); setShowDefaults(false) }}>{showBooks ? '닫기' : '문제집'}</button>
-            <button className="btn-link" onClick={() => { setShowSchool(!showSchool); setShowDefaults(false); setShowBooks(false) }}>{showSchool ? '닫기' : '하교 시간'}</button>
-            <button className="btn-link" onClick={() => { setShowDefaults(!showDefaults); setShowSchool(false); setShowBooks(false) }}>{showDefaults ? '닫기' : '기본값 바꾸기'}</button>
+            <button className="btn-link" onClick={() => { setShowBooks(!showBooks); setShowDefaults(false) }}>{showBooks ? '닫기' : '문제집'}</button>
+            <button className="btn-link" onClick={() => { setShowDefaults(!showDefaults); setShowBooks(false) }}>{showDefaults ? '닫기' : '기본값 바꾸기'}</button>
           </span>
         </div>
       )}
@@ -109,10 +116,6 @@ export default function ParentApp({ me }) {
       )}
 
       {showBooks && child && <BooksForm key={child.id} child={child} onToast={showToast} />}
-      {showSchool && child && (
-        <SchoolTimesForm key={child.id} child={child} onError={showToast}
-          onSaved={() => { setShowSchool(false); showToast('하교 시간을 저장했어요.') }} />
-      )}
 
       {view === 'review' && child ? (
         <ReviewView key={child.id} child={child} items={wrong} reload={loadWrong} onToast={showToast} />
@@ -122,7 +125,10 @@ export default function ParentApp({ me }) {
       ) : <div className={wide ? 'split' : ''}>
         <section className={wide ? 'split-left' : ''}>
           <div className="row between">
-            <h2>{child?.name}의 과제 {day.tasks.length}개</h2>
+            <div>
+              <h2>{child?.name}의 과제 {day.tasks.length}개</h2>
+              <div className="muted small" data-testid="parent-arrival">{arrivedAt ? `🏠 집 도착 ${timeLabel(arrivedAt)}` : date <= kstToday() ? '집 도착 기록 없음' : ''}</div>
+            </div>
             <button className="btn btn-primary" onClick={() => setEditing('new')}>+ 과제 추가</button>
           </div>
           {day.error && <p className="error">{day.error}</p>}

@@ -193,3 +193,8 @@ h3 { font-size: 18px; margin: 0 0 8px; }
 .review details summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; }
 .toolbar .seg { flex-wrap: wrap; }
 .no-shrink { flex-shrink: 0; white-space: nowrap; }
+/* 집 도착 */
+.arrival { margin-bottom: 12px; }
+.arrival.card { padding: 10px 14px; align-items: center; }
+.btn-home { min-height: 56px; font-size: 19px; background: #fff4d6; border-color: #f3d27a; color: #7a4b00; }
+.arrival input[type=time] { min-height: 48px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); font-size: 17px; }

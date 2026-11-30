@@ -136,3 +136,22 @@ do $$ begin
 exception when insufficient_privilege then null; end $$;
 select 'PASS: 아이는 문제집을 등록할 수 없음';
 reset role;
+
+-- ===== 집 도착 시간 =====
+set role authenticated;
+set request.jwt.claims = '{"email":"doyeon@test.com"}';
+select pg_temp.ok((set_arrival('00000000-0000-4000-a000-000000000002') ->> 'arrive_date')::date = (now() at time zone 'Asia/Seoul')::date, '도연이 지금 시각으로 오늘 도착 기록');
+select pg_temp.ok((set_arrival('00000000-0000-4000-a000-000000000002', '15:42') ->> 'arrived_at') = '15:42:00', '도연이 도착 시간을 직접 고침');
+select pg_temp.ok((select count(*) from arrivals) = 1, '하루에 한 번만 남음(덮어쓰기)');
+do $$ begin
+  perform set_arrival('00000000-0000-4000-a000-000000000001');
+  raise exception 'FAIL: 도연이 도진 도착 기록';
+exception when insufficient_privilege then null; end $$;
+select 'PASS: 도연은 도진 도착 시간을 기록할 수 없음';
+update arrivals set arrived_at = '09:00';
+select pg_temp.ok((select arrived_at from arrivals) = '15:42', '아이는 지난 기록을 직접 수정할 수 없음(함수로 오늘만)');
+set request.jwt.claims = '{"email":"dojin@test.com"}';
+select pg_temp.ok((select count(*) from arrivals) = 0, '도진은 도연 도착 시간을 볼 수 없음');
+set request.jwt.claims = '{"email":"mom@test.com"}';
+select pg_temp.ok((select count(*) from arrivals) = 1, '부모는 도착 시간을 봄');
+reset role;

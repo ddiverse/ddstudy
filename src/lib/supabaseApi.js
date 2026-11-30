@@ -69,6 +69,11 @@ export function createSupabaseApi(url, key) {
       if (set.length) check(await sb.from('school_times').upsert(set.map((d) => ({ child_id: childId, weekday: d, dismiss_time: times[d] }))))
       if (del.length) check(await sb.from('school_times').delete().eq('child_id', childId).in('weekday', del))
     },
+    // 집 도착 시간 (오늘, 한국 날짜). time 이 없으면 지금
+    setArrival: (childId, time) => rpc('set_arrival', { p_child: childId, p_time: time || null }),
+    async getArrivals(childId, from, to) {
+      return check(await sb.from('arrivals').select('arrive_date, arrived_at').eq('child_id', childId).gte('arrive_date', from).lte('arrive_date', to))
+    },
     // 문제집
     async getBooks(childId) {
       return check(await sb.from('books').select('*').eq('child_id', childId).order('sort').order('created_at'))

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
 import { useDay, useNow, useToast, useWide } from '../lib/hooks.js'
 import {
-  clock, dateLabel, isoWeekday, MATHFLAT, parseNumbers, kstToday, timeLabel, minutesText, progressText, taskStatus, timerInfo, STATUS_CLASS, amountText,
+  clock, dateLabel, MATHFLAT, parseNumbers, kstToday, timeLabel, minutesText, progressText, taskStatus, timerInfo, STATUS_CLASS, amountText,
 } from '../lib/util.js'
 
 export default function ChildApp({ me }) {
@@ -14,13 +14,10 @@ export default function ChildApp({ me }) {
   const [after, setAfter] = useState(null) // 기록 직후 '쉬기 시작' 화면
   const [busy, setBusy] = useState(false)
   const [toast, showToast] = useToast()
-  const [school, setSchool] = useState({})
-  useEffect(() => {
-    api.getSchoolTimes(me.child_id)
-      .then((rows) => setSchool(Object.fromEntries(rows.map((r) => [r.weekday, r.dismiss_time]))))
-      .catch(() => {})
-  }, [me.child_id, date])
-  const dismiss = school[isoWeekday(date)]
+  const [arrival, setArrival] = useState(undefined) // undefined=불러오는 중, null=기록 없음
+  const loadArrival = () => api.getArrivals(me.child_id, date, date)
+    .then((rows) => setArrival(rows[0]?.arrived_at || null)).catch(() => setArrival(null))
+  useEffect(() => { loadArrival() }, [me.child_id, date])
   const [books, setBooks] = useState([])
   useEffect(() => { api.getBooks(me.child_id).then(setBooks).catch(() => {}) }, [me.child_id])
 
@@ -76,11 +73,16 @@ export default function ChildApp({ me }) {
     <div className="child-app">
       <header className="top">
         <div>
-          <div className="muted small">{dateLabel(date)}{dismiss && <> · <span data-testid="dismiss">하교 {timeLabel(dismiss)}</span></>}</div>
+          <div className="muted small">{dateLabel(date)}{arrival && <> · <span data-testid="arrival">집 도착 {timeLabel(arrival)}</span></>}</div>
           <h1>{me.display_name}의 오늘의 공부</h1>
         </div>
         <button className="btn-link" onClick={() => api.signOut()}>로그아웃</button>
       </header>
+      {arrival !== undefined && !panel && (
+        <ArrivalBar arrival={arrival} onSave={async (t) => {
+          try { await api.setArrival(me.child_id, t); await loadArrival(); showToast(t ? '도착 시간을 고쳤어요.' : '집 도착을 기록했어요. 어서 와요!') } catch (e) { showToast(e.message) }
+        }} />
+      )}
       <Summary tasks={day.tasks} />
       {day.error && <p className="error">불러오기 실패: {day.error}</p>}
 
@@ -109,6 +111,37 @@ export default function ChildApp({ me }) {
         </>
       )}
       {toast && <div className="toast" role="status">{toast}</div>}
+    </div>
+  )
+}
+
+// 집에 오면 누르는 버튼. 시간을 직접 넣거나 고칠 수도 있음
+function ArrivalBar({ arrival, onSave }) {
+  const [editing, setEditing] = useState(false)
+  const [t, setT] = useState('')
+  if (editing) {
+    return (
+      <form className="arrival card row gap wrap" onSubmit={(e) => { e.preventDefault(); if (t) { onSave(t); setEditing(false) } }}>
+        <label className="row gap grow">집 도착 시간
+          <input type="time" aria-label="집 도착 시간" value={t} onChange={(e) => setT(e.target.value)} />
+        </label>
+        <button className="btn btn-primary" disabled={!t}>저장</button>
+        <button type="button" className="btn" onClick={() => setEditing(false)}>취소</button>
+      </form>
+    )
+  }
+  if (arrival) {
+    return (
+      <div className="arrival card row between gap">
+        <span>🏠 오늘 <b>{timeLabel(arrival)}</b>에 집에 왔어요</span>
+        <button className="btn-link" onClick={() => { setT(arrival.slice(0, 5)); setEditing(true) }}>고치기</button>
+      </div>
+    )
+  }
+  return (
+    <div className="arrival row gap">
+      <button className="btn btn-home grow" onClick={() => onSave(null)}>🏠 집에 왔어요</button>
+      <button className="btn" onClick={() => setEditing(true)}>시간 입력</button>
     </div>
   )
 }

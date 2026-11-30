@@ -215,6 +215,19 @@ export function createDemoApi() {
       db.school = (db.school || []).filter((r) => r.child_id !== childId)
       for (let d = 1; d <= 7; d++) if (times[d]) db.school.push({ child_id: childId, weekday: d, dismiss_time: times[d] })
     }),
+    setArrival: (childId, time) => tx((db) => {
+      if (!canAccess(db, childId)) forbidden()
+      const d = kstToday()
+      const t = time || new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date())
+      db.arrivals = (db.arrivals || []).filter((a) => !(a.child_id === childId && a.arrive_date === d))
+      db.arrivals.push({ child_id: childId, arrive_date: d, arrived_at: `${t.slice(0, 5)}:00` })
+      return { arrive_date: d, arrived_at: `${t.slice(0, 5)}:00` }
+    }),
+    async getArrivals(childId, from, to) {
+      const db = load()
+      if (!canAccess(db, childId)) forbidden()
+      return (db.arrivals || []).filter((a) => a.child_id === childId && a.arrive_date >= from && a.arrive_date <= to)
+    },
     async getBooks(childId) {
       const db = load()
       if (!canAccess(db, childId)) forbidden()

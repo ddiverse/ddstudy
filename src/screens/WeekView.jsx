@@ -4,19 +4,19 @@ import {
   addDays, isoWeekday, kstToday, minutesText, progressText, timeLabel, weekStart, WEEKDAYS,
 } from '../lib/util.js'
 
-// 부모용 주간 요약 : 요일별 완료 현황, 공부 시간, 하교 시간, 주간 완료 여부
+// 부모용 주간 요약 : 요일별 완료 현황, 공부 시간, 집 도착 시간, 주간 완료 여부
 export default function WeekView({ child, onOpenDay, onError }) {
   const [start, setStart] = useState(() => weekStart(kstToday()))
   const [tasks, setTasks] = useState(null)
-  const [school, setSchool] = useState({})
+  const [arrive, setArrive] = useState({})
   const end = addDays(start, 6)
   const today = kstToday()
 
   const load = useCallback(async () => {
     try {
-      const [t, s] = await Promise.all([api.getWeek(child.id, start, end), api.getSchoolTimes(child.id)])
+      const [t, s] = await Promise.all([api.getWeek(child.id, start, end), api.getArrivals(child.id, start, end)])
       setTasks(t)
-      setSchool(Object.fromEntries(s.map((r) => [r.weekday, r.dismiss_time])))
+      setArrive(Object.fromEntries(s.map((r) => [r.arrive_date, r.arrived_at])))
     } catch (e) { onError(e.message) }
   }, [child.id, start, end])
   useEffect(() => { setTasks(null); load() }, [load])
@@ -88,7 +88,7 @@ export default function WeekView({ child, onOpenDay, onError }) {
                     <b>{dt.length ? `${dd}/${dt.length} 완료` : '—'}</b>
                     <span className="muted">{ds ? minutesText(ds) : ''}</span>
                   </span>
-                  <span className="muted small">{school[wd] ? `하교 ${timeLabel(school[wd])}` : '하교 시간 없음'}</span>
+                  <span className="muted small">{arrive[d] ? `집 도착 ${timeLabel(arrive[d])}` : d <= today ? '도착 기록 없음' : ''}</span>
                   {dt.length > 0 && <span className="bar"><span style={{ width: `${(dd / dt.length) * 100}%` }} /></span>}
                 </span>
                 <span className={`status ${cls}`}>{st}</span>
@@ -133,33 +133,4 @@ export default function WeekView({ child, onOpenDay, onError }) {
 
 function fmt(ymd) {
   return `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8))}(${WEEKDAYS[isoWeekday(ymd) - 1]})`
-}
-
-// 하교 시간 설정 (요일마다, 비우면 없음)
-export function SchoolTimesForm({ child, onSaved, onError }) {
-  const [times, setTimes] = useState(null)
-  useEffect(() => {
-    api.getSchoolTimes(child.id)
-      .then((rows) => setTimes(Object.fromEntries(rows.map((r) => [r.weekday, r.dismiss_time.slice(0, 5)]))))
-      .catch((e) => onError(e.message))
-  }, [child.id])
-  if (!times) return null
-  return (
-    <form className="card col gap" onSubmit={async (e) => {
-      e.preventDefault()
-      try { await api.saveSchoolTimes(child.id, times); onSaved() } catch (err) { onError(`저장하지 못했어요: ${err.message}`) }
-    }}>
-      <h3>{child.name} 하교 시간</h3>
-      <p className="muted small">요일마다 정해 두면 아이 화면과 주간 요약에 보여요. 없는 날은 비워 두세요.</p>
-      <div className="school-grid">
-        {WEEKDAYS.map((w, i) => (
-          <label key={w}>{w}
-            <input type="time" aria-label={`${w}요일 하교 시간`} value={times[i + 1] || ''}
-              onChange={(e) => setTimes({ ...times, [i + 1]: e.target.value })} />
-          </label>
-        ))}
-      </div>
-      <button className="btn btn-primary">하교 시간 저장</button>
-    </form>
-  )
 }
