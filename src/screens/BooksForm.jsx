@@ -30,7 +30,7 @@ export default function BooksForm({ child, onToast }) {
   return (
     <div className="card col gap" data-testid="books-form">
       <h3>{child.name} 문제집</h3>
-      <p className="muted small">등록한 문제집은 아이가 틀린 문제를 적을 때 버튼으로 나와요. 수학에는 '매쓰플랫'이 항상 함께 나와요.</p>
+      <p className="muted small">등록한 문제집은 아이가 틀린 문제를 적을 때 버튼으로 나와요.</p>
       {books && !books.length && <p className="muted">아직 등록한 문제집이 없어요.</p>}
       {groups.map(([s, list]) => (
         <div key={s || 'all'} className="col gap">

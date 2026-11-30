@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
 import { useDay, useNow, useToast, useWide } from '../lib/hooks.js'
 import {
-  clock, dateLabel, MATHFLAT, parseNumbers, kstToday, timeLabel, minutesText, progressText, taskStatus, timerInfo, STATUS_CLASS, amountText,
+  clock, dateLabel, parseNumbers, kstToday, timeLabel, minutesText, progressText, taskStatus, timerInfo, STATUS_CLASS, amountText,
 } from '../lib/util.js'
 
 export default function ChildApp({ me }) {
@@ -257,12 +257,9 @@ function RecordPanel({ timer, task, busy, books, onSave }) {
   )
 }
 
-// 틀린 문제: 엄마가 등록한 문제집(또는 매쓰플랫)을 고르고 → 쪽 → 번호
+// 틀린 문제: 엄마가 등록한 문제집을 고르고 → 쪽 → 번호
 function WrongInput({ subject, books, value, onChange }) {
-  const options = [
-    ...(subject === '수학' ? [MATHFLAT] : []),
-    ...books.filter((b) => !b.subject || b.subject === subject).map((b) => b.name),
-  ]
+  const options = books.filter((b) => !b.subject || b.subject === subject).map((b) => b.name)
   const d = value.draft || { source: options.length === 1 ? options[0] : '', page: '', numbers: '' }
   const setD = (patch) => onChange({ ...value, draft: { ...d, ...patch } })
   const nums = parseNumbers(d.numbers)
@@ -288,9 +285,7 @@ function WrongInput({ subject, books, value, onChange }) {
       {d.source && (
         <>
           <div className="row gap wrap">
-            {d.source !== MATHFLAT && (
-              <label className="row gap"><input className="mini" inputMode="numeric" aria-label="쪽" value={d.page} onChange={(e) => setD({ page: e.target.value })} />쪽</label>
-            )}
+            <label className="row gap"><input className="mini" inputMode="numeric" aria-label="쪽" value={d.page} onChange={(e) => setD({ page: e.target.value })} />쪽</label>
             <input className="grow" aria-label="틀린 문제 번호" inputMode="decimal" placeholder="번호 예: 3, 7, 12" value={d.numbers} onChange={(e) => setD({ numbers: e.target.value })} />
           </div>
           {nums.length > 0 && <div className="muted small">{d.source}{d.page ? ` ${d.page}쪽` : ''} · {nums.join(', ')}번 ({nums.length}문제)</div>}
