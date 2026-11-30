@@ -88,3 +88,17 @@ do $$ begin
 exception when insufficient_privilege then null; end $$;
 select 'PASS: 로그인 안 하면 함수 호출 불가';
 reset role;
+
+-- ===== 하교 시간 =====
+set role authenticated;
+set request.jwt.claims = '{"email":"mom@test.com"}';
+insert into school_times values ('00000000-0000-4000-a000-000000000001', 1, '15:10'), ('00000000-0000-4000-a000-000000000002', 1, '13:40');
+select pg_temp.ok((select count(*) from school_times) = 2, '부모가 하교 시간 저장');
+set request.jwt.claims = '{"email":"doyeon@test.com"}';
+select pg_temp.ok((select count(*) from school_times) = 1 and (select dismiss_time from school_times) = '13:40', '도연은 자기 하교 시간만 보임');
+do $$ begin
+  insert into school_times values ('00000000-0000-4000-a000-000000000002', 2, '12:00');
+  raise exception 'FAIL: 아이가 하교 시간 저장';
+exception when insufficient_privilege then null; end $$;
+select 'PASS: 아이는 하교 시간을 바꿀 수 없음';
+reset role;

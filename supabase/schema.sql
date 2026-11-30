@@ -312,6 +312,29 @@ grant execute on function public.get_me(), public.get_day(uuid, date), public.st
   to authenticated;
 
 -- ---------------------------------------------------------------------
+-- 하교 시간 (002_school_times.sql 과 같은 내용)
+-- ---------------------------------------------------------------------
+create table if not exists public.school_times (
+  child_id uuid not null references public.children(id) on delete cascade,
+  weekday int not null check (weekday between 1 and 7), -- 1=월 … 7=일
+  dismiss_time time not null,
+  primary key (child_id, weekday)
+);
+alter table public.school_times enable row level security;
+
+drop policy if exists school_read on public.school_times;
+create policy school_read on public.school_times for select to authenticated using (public.can_access_child(child_id));
+drop policy if exists school_parent_insert on public.school_times;
+create policy school_parent_insert on public.school_times for insert to authenticated with check (public.is_parent());
+drop policy if exists school_parent_update on public.school_times;
+create policy school_parent_update on public.school_times for update to authenticated using (public.is_parent()) with check (public.is_parent());
+drop policy if exists school_parent_delete on public.school_times;
+create policy school_parent_delete on public.school_times for delete to authenticated using (public.is_parent());
+
+grant select, insert, update, delete on public.school_times to authenticated;
+revoke all on public.school_times from anon;
+
+-- ---------------------------------------------------------------------
 -- 실시간 동기화 : 과제와 타이머 변경을 다른 기기로 바로 보냄
 -- ---------------------------------------------------------------------
 do $$

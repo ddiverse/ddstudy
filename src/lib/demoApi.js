@@ -42,6 +42,10 @@ function seed() {
     ],
     logs: [],
     timers: [],
+    school: [1, 2, 3, 4, 5].flatMap((d) => [
+      { child_id: DOJIN, weekday: d, dismiss_time: d === 3 ? '14:30' : '15:20' },
+      { child_id: DOYEON, weekday: d, dismiss_time: d === 3 ? '12:40' : '13:40' },
+    ]),
   }
 }
 
@@ -188,6 +192,22 @@ export function createDemoApi() {
       db.tasks = db.tasks.filter((t) => t.id !== id)
       db.timers = db.timers.filter((a) => a.task_id !== id)
       db.logs = db.logs.filter((l) => l.task_id !== id)
+    }),
+    async getWeek(childId, from, to) {
+      const db = load()
+      if (!canAccess(db, childId)) forbidden()
+      return db.tasks.filter((t) => t.child_id === childId && t.task_date >= from && t.task_date <= to)
+        .sort((a, b) => a.task_date.localeCompare(b.task_date) || a.sort - b.sort)
+    },
+    async getSchoolTimes(childId) {
+      const db = load()
+      if (!canAccess(db, childId)) forbidden()
+      return (db.school || []).filter((r) => r.child_id === childId)
+    },
+    saveSchoolTimes: (childId, times) => tx((db) => {
+      if (meOf(db)?.role !== 'parent') forbidden()
+      db.school = (db.school || []).filter((r) => r.child_id !== childId)
+      for (let d = 1; d <= 7; d++) if (times[d]) db.school.push({ child_id: childId, weekday: d, dismiss_time: times[d] })
     }),
     updateChild: (id, patch) => tx((db) => {
       if (meOf(db)?.role !== 'parent') forbidden()

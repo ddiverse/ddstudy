@@ -184,6 +184,52 @@ try {
   check('5-4. 잠금 중 지난 추가 시간은 빼고 45분만 기록', r5.startsWith('45분 공부'), r5)
   await ctx5.close()
 
+  // ===== 추가 : 하교 시간, 주간 요약 =====
+  const ctx8 = await browser.newContext({ ...devices['iPhone 15'] })
+  await resetDemo(ctx8)
+  const mom8 = await open(ctx8, '부모')
+  await mom8.getByRole('tab', { name: '도연' }).click()
+  await mom8.getByRole('button', { name: '하교 시간' }).click()
+  const wdNames = ['월', '화', '수', '목', '금', '토', '일']
+  const todayWd = wdNames[(new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Seoul' })).getDay() + 6) % 7]
+  await mom8.getByLabel(`${todayWd}요일 하교 시간`).fill('13:50')
+  await mom8.getByRole('button', { name: '하교 시간 저장' }).click()
+  await mom8.getByText('하교 시간을 저장했어요.').waitFor()
+  const kid8 = await open(ctx8, '도연')
+  const dis = await kid8.getByTestId('dismiss').textContent()
+  check('8-1. 부모가 정한 하교 시간이 도연 화면에 보임', dis === '하교 오후 1:50', dis)
+  await mom8.getByRole('tab', { name: '주간 요약' }).click()
+  const v0 = await mom8.getByTestId('week-verdict').textContent()
+  const r0 = await mom8.getByTestId('week-rate').textContent()
+  await mom8.screenshot({ path: `${SHOTS}/iphone-week-before.png`, fullPage: true })
+  // 도연이 오늘 과제 3개를 모두 끝냄
+  for (const title of ['수학 6문제 풀기', '영어 단어 5개 읽기', '책 15분 읽기']) {
+    await card(kid8, title).click()
+    await kid8.locator('.bottom-bar button').click()
+    await kid8.getByRole('button', { name: '공부 끝내기' }).click()
+    await kid8.getByRole('button', { name: /다 했어요/ }).click()
+    await kid8.getByRole('button', { name: '기록하기' }).click()
+    await kid8.getByRole('button', { name: '오늘 할 일로 돌아가기' }).click()
+  }
+  await mom8.waitForTimeout(600)
+  const v1 = await mom8.getByTestId('week-verdict').textContent()
+  const r1b = await mom8.getByTestId('week-rate').textContent()
+  await mom8.screenshot({ path: `${SHOTS}/iphone-week-after.png`, fullPage: true })
+  check('8-2. 주간 요약: 시작 전 0% → 모두 끝내면 100%·완료 표시', r0 === '0%' && r1b === '100%' && v1.includes('모두 완료'), `${r0} "${v0}" → ${r1b} "${v1}"`)
+  await mom8.locator('.week-day.today').click()
+  check('8-3. 주간 요약에서 요일을 누르면 그날 과제 화면으로 이동', (await mom8.locator('.ptask').count()) === 3)
+  const pad8 = await ctx8.newPage()
+  await pad8.setViewportSize({ width: 1180, height: 820 })
+  await pad8.goto(URL)
+  await pad8.getByRole('button', { name: '부모 화면 보기' }).click()
+  await pad8.getByRole('tab', { name: '주간 요약' }).click()
+  await pad8.getByTestId('week-verdict').waitFor()
+  await pad8.screenshot({ path: `${SHOTS}/ipad-landscape-week.png` })
+  const ovf = await pad8.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
+  const ovf2 = await mom8.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
+  check('8-4. 주간 요약 화면 가로 스크롤 없음 (아이폰, 아이패드 가로)', !ovf && !ovf2)
+  await ctx8.close()
+
   // ===== 시나리오 7 : 화면 크기 모의 테스트 =====
   const sizes = [
     ['iphone-portrait', devices['iPhone 15']],

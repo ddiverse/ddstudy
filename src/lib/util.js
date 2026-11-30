@@ -80,3 +80,21 @@ export function taskStatus(task, timer) {
 }
 
 export const STATUS_CLASS = { '시작 전': 'st-todo', '진행 중': 'st-doing', '일부 완료': 'st-part', '완료': 'st-done' }
+
+export const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'] // 1..7
+
+// ISO 요일 1=월 … 7=일
+export function isoWeekday(ymd) {
+  const [y, m, d] = ymd.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay() || 7
+}
+export function weekStart(ymd) { return addDays(ymd, 1 - isoWeekday(ymd)) }
+
+// '15:10:00' → '오후 3:10'
+export function timeLabel(t) {
+  if (!t) return ''
+  const [h, m] = t.split(':').map(Number)
+  const ap = h < 12 ? '오전' : '오후'
+  const hh = h % 12 || 12
+  return `${ap} ${hh}:${String(m).padStart(2, '0')}`
+}

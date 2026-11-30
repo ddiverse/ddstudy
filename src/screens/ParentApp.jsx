@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
+import WeekView, { SchoolTimesForm } from './WeekView.jsx'
 import { useDay, useNow, useToast, useWide } from '../lib/hooks.js'
 import {
   addDays, autoTitle, BREAK_PRESETS, clock, dateLabel, kstToday, minutesText, progressText,
@@ -13,6 +14,8 @@ export default function ParentApp({ me }) {
   const [date, setDate] = useState(kstToday())
   const [editing, setEditing] = useState(null) // null | 'new' | task
   const [showDefaults, setShowDefaults] = useState(false)
+  const [showSchool, setShowSchool] = useState(false)
+  const [view, setView] = useState('day') // 'day' | 'week'
   const day = useDay(childId, date)
   const wide = useWide()
   const [toast, showToast] = useToast()
@@ -56,7 +59,11 @@ export default function ParentApp({ me }) {
               onClick={() => setChildId(c.id)}>{c.name}</button>
           ))}
         </div>
-        <div className="date-nav">
+        <div className="seg" role="tablist" aria-label="보기">
+          <button role="tab" aria-selected={view === 'day'} className={view === 'day' ? 'on' : ''} onClick={() => setView('day')}>하루 과제</button>
+          <button role="tab" aria-selected={view === 'week'} className={view === 'week' ? 'on' : ''} onClick={() => setView('week')}>주간 요약</button>
+        </div>
+        {view === 'day' && <div className="date-nav">
           <button className="btn btn-icon" aria-label="전날" onClick={() => setDate(addDays(date, -1))}>‹</button>
           <label className="date-pick">
             <span>{dateLabel(date)}</span>
@@ -64,13 +71,16 @@ export default function ParentApp({ me }) {
           </label>
           <button className="btn btn-icon" aria-label="다음날" onClick={() => setDate(addDays(date, 1))}>›</button>
           {date !== kstToday() && <button className="btn" onClick={() => setDate(kstToday())}>오늘</button>}
-        </div>
+        </div>}
       </div>
 
       {child && (
         <div className="defaults row between wrap">
           <span className="muted">{child.name} 기본값: 공부 {child.default_study_min}분 · 쉬기 {child.default_break_min}분</span>
-          <button className="btn-link" onClick={() => setShowDefaults(!showDefaults)}>{showDefaults ? '닫기' : '기본값 바꾸기'}</button>
+          <span className="row gap">
+            <button className="btn-link" onClick={() => { setShowSchool(!showSchool); setShowDefaults(false) }}>{showSchool ? '닫기' : '하교 시간'}</button>
+            <button className="btn-link" onClick={() => { setShowDefaults(!showDefaults); setShowSchool(false) }}>{showDefaults ? '닫기' : '기본값 바꾸기'}</button>
+          </span>
         </div>
       )}
       {showDefaults && child && (
@@ -81,7 +91,15 @@ export default function ParentApp({ me }) {
         }} onError={showToast} />
       )}
 
-      <div className={wide ? 'split' : ''}>
+      {showSchool && child && (
+        <SchoolTimesForm key={child.id} child={child} onError={showToast}
+          onSaved={() => { setShowSchool(false); showToast('하교 시간을 저장했어요.') }} />
+      )}
+
+      {view === 'week' && child ? (
+        <WeekView key={child.id} child={child} onError={showToast}
+          onOpenDay={(d) => { setDate(d); setView('day') }} />
+      ) : <div className={wide ? 'split' : ''}>
         <section className={wide ? 'split-left' : ''}>
           <div className="row between">
             <h2>{child?.name}의 과제 {day.tasks.length}개</h2>
@@ -130,7 +148,7 @@ export default function ParentApp({ me }) {
             <div className="sheet-inner">{form}</div>
           </div>
         )}
-      </div>
+      </div>}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   )

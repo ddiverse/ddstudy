@@ -54,6 +54,21 @@ export function createSupabaseApi(url, key) {
       return check(await sb.from('tasks').insert(row).select().single())
     },
     async deleteTask(id) { check(await sb.from('tasks').delete().eq('id', id)) },
+    // 일주일 과제 (부모: 모든 아이, 아이: 자기 것만 — RLS)
+    async getWeek(childId, from, to) {
+      return check(await sb.from('tasks').select('*').eq('child_id', childId).gte('task_date', from).lte('task_date', to)
+        .order('task_date').order('sort'))
+    },
+    async getSchoolTimes(childId) {
+      return check(await sb.from('school_times').select('weekday, dismiss_time').eq('child_id', childId))
+    },
+    // times: { 1: '15:10', 2: '', ... } 빈 값은 삭제
+    async saveSchoolTimes(childId, times) {
+      const set = [], del = []
+      for (let d = 1; d <= 7; d++) (times[d] ? set : del).push(d)
+      if (set.length) check(await sb.from('school_times').upsert(set.map((d) => ({ child_id: childId, weekday: d, dismiss_time: times[d] }))))
+      if (del.length) check(await sb.from('school_times').delete().eq('child_id', childId).in('weekday', del))
+    },
     async updateChild(id, patch) { return check(await sb.from('children').update(patch).eq('id', id).select().single()) },
 
     // 다른 기기에서 바뀌면 cb 호출 (과제, 타이머)

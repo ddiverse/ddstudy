@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
 import { useDay, useNow, useToast, useWide } from '../lib/hooks.js'
 import {
-  clock, dateLabel, kstToday, minutesText, progressText, taskStatus, timerInfo, STATUS_CLASS, amountText,
+  clock, dateLabel, isoWeekday, kstToday, timeLabel, minutesText, progressText, taskStatus, timerInfo, STATUS_CLASS, amountText,
 } from '../lib/util.js'
 
 export default function ChildApp({ me }) {
@@ -14,6 +14,13 @@ export default function ChildApp({ me }) {
   const [after, setAfter] = useState(null) // 기록 직후 '쉬기 시작' 화면
   const [busy, setBusy] = useState(false)
   const [toast, showToast] = useToast()
+  const [school, setSchool] = useState({})
+  useEffect(() => {
+    api.getSchoolTimes(me.child_id)
+      .then((rows) => setSchool(Object.fromEntries(rows.map((r) => [r.weekday, r.dismiss_time]))))
+      .catch(() => {})
+  }, [me.child_id, date])
+  const dismiss = school[isoWeekday(date)]
 
   const timer = timerInfo(day.timer, now + day.offset)
   const timerTask = timer && day.tasks.find((t) => t.id === timer.task_id)
@@ -64,7 +71,7 @@ export default function ChildApp({ me }) {
     <div className="child-app">
       <header className="top">
         <div>
-          <div className="muted small">{dateLabel(date)}</div>
+          <div className="muted small">{dateLabel(date)}{dismiss && <> · <span data-testid="dismiss">하교 {timeLabel(dismiss)}</span></>}</div>
           <h1>{me.display_name}의 오늘의 공부</h1>
         </div>
         <button className="btn-link" onClick={() => api.signOut()}>로그아웃</button>
