@@ -1,0 +1,68 @@
+// 실제 서버(Supabase) 연결
+import { createClient } from '@supabase/supabase-js'
+
+export function createSupabaseApi(url, key) {
+  const sb = createClient(url, key, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' },
+  })
+
+  async function rpc(name, args) {
+    const { data, error } = await sb.rpc(name, args)
+    if (error) throw new Error(error.message)
+    return data
+  }
+  function check({ data, error }) {
+    if (error) throw new Error(error.message)
+    return data
+  }
+
+  return {
+    isDemo: false,
+    async getSession() {
+      const { data } = await sb.auth.getSession()
+      return data.session ? { email: data.session.user.email } : null
+    },
+    onAuthChange(cb) {
+      const { data } = sb.auth.onAuthStateChange((_e, session) => cb(session ? { email: session.user.email } : null))
+      return () => data.subscription.unsubscribe()
+    },
+    async signInWithGoogle() {
+      const redirectTo = window.location.origin + window.location.pathname
+      const { error } = await sb.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo, queryParams: { prompt: 'select_account' } },
+      })
+      if (error) throw new Error(error.message)
+    },
+    async signOut() { await sb.auth.signOut() },
+
+    getMe: () => rpc('get_me'),
+    getDay: (childId, date) => rpc('get_day', { p_child: childId, p_date: date }),
+    startStudy: (taskId) => rpc('start_study', { p_task: taskId }),
+    startBreak: (taskId) => rpc('start_break', { p_task: taskId }),
+    setTimerState: (timerId, action) => rpc('set_timer_state', { p_timer: timerId, p_action: action }),
+    recordStudy: (timerId, amount) => rpc('record_study', { p_timer: timerId, p_amount: amount }),
+    finishBreak: (timerId) => rpc('finish_break', { p_timer: timerId }),
+
+    async saveTask(task) {
+      const row = {
+        child_id: task.child_id, task_date: task.task_date, subject: task.subject, title: task.title,
+        target_amount: task.target_amount, unit: task.unit, study_min: task.study_min, break_min: task.break_min,
+        sort: task.sort ?? 0, updated_at: new Date().toISOString(),
+      }
+      if (task.id) return check(await sb.from('tasks').update(row).eq('id', task.id).select().single())
+      return check(await sb.from('tasks').insert(row).select().single())
+    },
+    async deleteTask(id) { check(await sb.from('tasks').delete().eq('id', id)) },
+    async updateChild(id, patch) { return check(await sb.from('children').update(patch).eq('id', id).select().single()) },
+
+    // 다른 기기에서 바뀌면 cb 호출 (과제, 타이머)
+    subscribe(childId, cb) {
+      const ch = sb.channel(`day-${childId}-${Math.random().toString(36).slice(2)}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, cb)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'active_timers' }, cb)
+        .subscribe()
+      return () => { sb.removeChannel(ch) }
+    },
+  }
+}

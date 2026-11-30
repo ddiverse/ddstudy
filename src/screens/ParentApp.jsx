@@ -1,0 +1,237 @@
+import { useEffect, useState } from 'react'
+import { api } from '../lib/api.js'
+import { useDay, useNow, useToast, useWide } from '../lib/hooks.js'
+import {
+  addDays, autoTitle, BREAK_PRESETS, clock, dateLabel, kstToday, minutesText, progressText,
+  STATUS_CLASS, STUDY_PRESETS, SUBJECTS, taskStatus, timerInfo, UNITS,
+} from '../lib/util.js'
+
+export default function ParentApp({ me }) {
+  const now = useNow(1000)
+  const [children, setChildren] = useState(me.children)
+  const [childId, setChildId] = useState(me.children[0]?.id)
+  const [date, setDate] = useState(kstToday())
+  const [editing, setEditing] = useState(null) // null | 'new' | task
+  const [showDefaults, setShowDefaults] = useState(false)
+  const day = useDay(childId, date)
+  const wide = useWide()
+  const [toast, showToast] = useToast()
+  const child = children.find((c) => c.id === childId)
+  const timer = timerInfo(day.timer, now + day.offset)
+
+  useEffect(() => { setEditing(null) }, [childId, date])
+
+  async function remove(t) {
+    if (!window.confirm(`'${t.title}' 과제를 지울까요? 기록도 함께 지워져요.`)) return
+    try { await api.deleteTask(t.id); showToast('지웠어요.') } catch (e) { showToast(e.message) }
+    day.reload()
+  }
+
+  const form = editing && child && (
+    <TaskForm key={editing === 'new' ? `new-${childId}-${date}` : editing.id}
+      task={editing === 'new' ? null : editing} child={child} date={date}
+      nextSort={day.tasks.reduce((m, t) => Math.max(m, t.sort), 0) + 1}
+      onCancel={() => setEditing(null)}
+      onSaved={() => { setEditing(null); showToast('저장했어요. 아이 기기에도 바로 보여요.'); day.reload() }}
+      onError={(m) => showToast(m)} />
+  )
+
+  return (
+    <div className="parent-app">
+      <header className="top">
+        <h1>부모 화면</h1>
+        <button className="btn-link" onClick={() => api.signOut()}>로그아웃</button>
+      </header>
+
+      <div className="toolbar">
+        <div className="seg" role="tablist">
+          {children.map((c) => (
+            <button key={c.id} role="tab" aria-selected={c.id === childId} className={c.id === childId ? 'on' : ''}
+              onClick={() => setChildId(c.id)}>{c.name}</button>
+          ))}
+        </div>
+        <div className="date-nav">
+          <button className="btn btn-icon" aria-label="전날" onClick={() => setDate(addDays(date, -1))}>‹</button>
+          <label className="date-pick">
+            <span>{dateLabel(date)}</span>
+            <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="날짜 선택" />
+          </label>
+          <button className="btn btn-icon" aria-label="다음날" onClick={() => setDate(addDays(date, 1))}>›</button>
+          {date !== kstToday() && <button className="btn" onClick={() => setDate(kstToday())}>오늘</button>}
+        </div>
+      </div>
+
+      {child && (
+        <div className="defaults row between wrap">
+          <span className="muted">{child.name} 기본값: 공부 {child.default_study_min}분 · 쉬기 {child.default_break_min}분</span>
+          <button className="btn-link" onClick={() => setShowDefaults(!showDefaults)}>{showDefaults ? '닫기' : '기본값 바꾸기'}</button>
+        </div>
+      )}
+      {showDefaults && child && (
+        <DefaultsForm child={child} onSaved={(c) => {
+          setChildren(children.map((x) => (x.id === c.id ? c : x)))
+          setShowDefaults(false)
+          showToast('기본값을 바꿨어요. 새 과제부터 적용돼요.')
+        }} onError={showToast} />
+      )}
+
+      <div className={wide ? 'split' : ''}>
+        <section className={wide ? 'split-left' : ''}>
+          <div className="row between">
+            <h2>{child?.name}의 과제 {day.tasks.length}개</h2>
+            <button className="btn btn-primary" onClick={() => setEditing('new')}>+ 과제 추가</button>
+          </div>
+          {day.error && <p className="error">{day.error}</p>}
+          {!day.loading && !day.tasks.length && <div className="card muted">이 날은 과제가 없어요. ‘과제 추가’를 눌러 등록하세요.</div>}
+          <ul className="task-list">
+            {day.tasks.map((t) => {
+              const st = taskStatus(t, timer)
+              const running = timer && timer.task_id === t.id && timer.kind === 'study'
+              return (
+                <li key={t.id} className={`card ptask ${editing?.id === t.id ? 'selected' : ''}`}>
+                  <div className="row between">
+                    <span className="chip">{t.subject}</span>
+                    <span className={`status ${STATUS_CLASS[st]}`}>{st}</span>
+                  </div>
+                  <div className="task-title">{t.title}</div>
+                  <div className="stats">
+                    <span>목표 <b>{t.target_amount}{t.unit === '단어' ? '개' : t.unit}</b></span>
+                    <span>완료 <b>{progressText(t)}</b></span>
+                    <span>실제 공부 <b>{minutesText(t.study_seconds)}</b></span>
+                    <span>설정 {t.study_min}분 / 쉬기 {t.break_min}분</span>
+                  </div>
+                  {running && (
+                    <div className="small live">
+                      ● 지금 {timer.status === 'paused' ? '일시정지' : timer.status === 'stopped' || timer.expired ? '분량 입력 중' : '공부 중'} · 남은 {clock(timer.remaining)}
+                    </div>
+                  )}
+                  <div className="row gap">
+                    <button className="btn" onClick={() => setEditing(t)}>수정</button>
+                    <button className="btn btn-danger" onClick={() => remove(t)}>삭제</button>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+          {timer?.kind === 'break' && <p className="muted">지금 {child?.name}는 쉬는 중 · 남은 {clock(timer.remaining)}</p>}
+        </section>
+        {wide ? (
+          <section className="split-right">
+            {form || <div className="card muted">과제를 누르고 ‘수정’ 하거나, ‘과제 추가’를 눌러요.</div>}
+          </section>
+        ) : form && (
+          <div className="sheet" role="dialog" aria-modal="true">
+            <div className="sheet-inner">{form}</div>
+          </div>
+        )}
+      </div>
+      {toast && <div className="toast" role="status">{toast}</div>}
+    </div>
+  )
+}
+
+function TaskForm({ task, child, date, nextSort, onCancel, onSaved, onError }) {
+  const [f, setF] = useState(() => task ? { ...task } : {
+    subject: SUBJECTS[0], title: autoTitle(SUBJECTS[0], 6, '문제'), target_amount: 6, unit: '문제',
+    study_min: child.default_study_min, break_min: child.default_break_min,
+  })
+  // 제목이 자동 문구 그대로면 분량·단위를 바꿀 때 같이 바뀜
+  const [titleTouched, setTitleTouched] = useState(!!task && task.title !== autoTitle(task.subject, task.target_amount, task.unit))
+  const [customSubject, setCustomSubject] = useState(task && !SUBJECTS.includes(task.subject))
+  const [saving, setSaving] = useState(false)
+
+  function set(patch) {
+    setF((prev) => {
+      const next = { ...prev, ...patch }
+      if (!titleTouched) next.title = autoTitle(next.subject, next.target_amount, next.unit)
+      return next
+    })
+  }
+
+  async function submit(e) {
+    e.preventDefault()
+    if (!f.subject.trim() || !f.title.trim()) return onError('과목과 할 일을 입력하세요.')
+    if (!(f.target_amount >= 1)) return onError('목표 분량은 1 이상이에요.')
+    if (!(f.study_min >= 1 && f.study_min <= 180)) return onError('공부 시간은 1~180분이에요.')
+    if (!(f.break_min >= 0 && f.break_min <= 60)) return onError('쉬는 시간은 0~60분이에요.')
+    setSaving(true)
+    try {
+      await api.saveTask({
+        ...f, id: task?.id, child_id: child.id, task_date: task?.task_date || date,
+        sort: task ? task.sort : nextSort, subject: f.subject.trim(), title: f.title.trim(),
+      })
+      onSaved()
+    } catch (err) { onError(`저장하지 못했어요: ${err.message}`) } finally { setSaving(false) }
+  }
+
+  const num = (v) => (v === '' ? '' : Math.max(0, parseInt(v, 10) || 0))
+
+  return (
+    <form className="card form col gap" onSubmit={submit}>
+      <h2>{task ? '과제 수정' : `${child.name} 과제 추가`} <span className="muted small">{dateLabel(task?.task_date || date)}</span></h2>
+
+      <fieldset>
+        <legend>과목</legend>
+        <div className="row gap wrap">
+          {SUBJECTS.map((s) => (
+            <button type="button" key={s} className={`pill ${!customSubject && f.subject === s ? 'on' : ''}`}
+              onClick={() => { setCustomSubject(false); set({ subject: s, ...(s === '책 읽기' ? { unit: '분', target_amount: 15, study_min: 15 } : {}) }) }}>{s}</button>
+          ))}
+          <button type="button" className={`pill ${customSubject ? 'on' : ''}`} onClick={() => { setCustomSubject(true); set({ subject: '' }) }}>직접 입력</button>
+        </div>
+        {customSubject && <input aria-label="과목 이름" placeholder="예: 한국사" value={f.subject} onChange={(e) => set({ subject: e.target.value })} />}
+      </fieldset>
+
+      <div className="row gap">
+        <label className="grow">목표 분량
+          <input type="number" inputMode="numeric" min="1" value={f.target_amount} onChange={(e) => set({ target_amount: num(e.target.value) })} />
+        </label>
+        <label className="grow">단위
+          <select value={f.unit} onChange={(e) => set({ unit: e.target.value })}>
+            {UNITS.map((u) => <option key={u}>{u}</option>)}
+          </select>
+        </label>
+      </div>
+
+      <label>할 일 (아이에게 보이는 문구)
+        <input value={f.title} onChange={(e) => { setTitleTouched(true); setF({ ...f, title: e.target.value }) }} placeholder="예: 수학 6문제 풀기" />
+      </label>
+
+      <fieldset>
+        <legend>공부 시간 (분)</legend>
+        <div className="row gap wrap">
+          {STUDY_PRESETS.map((m) => <button type="button" key={m} className={`pill ${f.study_min === m ? 'on' : ''}`} onClick={() => set({ study_min: m })}>{m}</button>)}
+          <input className="mini" type="number" inputMode="numeric" aria-label="공부 시간 직접 입력" value={f.study_min} onChange={(e) => set({ study_min: num(e.target.value) })} />
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>쉬는 시간 (분)</legend>
+        <div className="row gap wrap">
+          {BREAK_PRESETS.map((m) => <button type="button" key={m} className={`pill ${f.break_min === m ? 'on' : ''}`} onClick={() => set({ break_min: m })}>{m}</button>)}
+          <input className="mini" type="number" inputMode="numeric" aria-label="쉬는 시간 직접 입력" value={f.break_min} onChange={(e) => set({ break_min: num(e.target.value) })} />
+        </div>
+      </fieldset>
+
+      {task && <p className="muted small">지금까지 {progressText(task)} · {minutesText(task.study_seconds)} 공부 (기록은 그대로 유지돼요)</p>}
+      <div className="row gap">
+        <button type="button" className="btn grow" onClick={onCancel}>취소</button>
+        <button type="submit" className="btn btn-primary grow" disabled={saving}>{saving ? '저장 중…' : '저장'}</button>
+      </div>
+    </form>
+  )
+}
+
+function DefaultsForm({ child, onSaved, onError }) {
+  const [s, setS] = useState(child.default_study_min)
+  const [b, setB] = useState(child.default_break_min)
+  return (
+    <form className="card row gap wrap" onSubmit={async (e) => {
+      e.preventDefault()
+      try { onSaved(await api.updateChild(child.id, { default_study_min: s, default_break_min: b })) } catch (err) { onError(err.message) }
+    }}>
+      <label>기본 공부(분)<input className="mini" type="number" min="1" max="180" value={s} onChange={(e) => setS(parseInt(e.target.value, 10) || 0)} /></label>
+      <label>기본 쉬기(분)<input className="mini" type="number" min="0" max="60" value={b} onChange={(e) => setB(parseInt(e.target.value, 10) || 0)} /></label>
+      <button className="btn btn-primary">저장</button>
+    </form>
+  )
+}

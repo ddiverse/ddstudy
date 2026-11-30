@@ -1,0 +1,206 @@
+// 미리보기(데모) 모드 : 서버 대신 이 브라우저 안에 데이터를 저장한다.
+// 같은 브라우저의 여러 탭이 "서로 다른 기기"처럼 동기화된다. 실제 가족 사용은 Supabase 연결이 필요하다.
+// 규칙은 supabase/schema.sql 의 서버 함수와 같게 맞췄다.
+import { kstToday } from './util.js'
+
+const KEY = 'ddstudy-demo-db-v1'
+const SESSION_KEY = 'ddstudy-demo-user'
+const DOJIN = 'demo-child-dojin'
+const DOYEON = 'demo-child-doyeon'
+export const DEMO_USERS = [
+  { email: 'parent@demo', label: '부모' },
+  { email: 'dojin@demo', label: '도진' },
+  { email: 'doyeon@demo', label: '도연' },
+]
+
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2))
+const nowIso = () => new Date().toISOString()
+
+function seed() {
+  const today = kstToday()
+  const t = (child_id, subject, title, target_amount, unit, study_min, sort) => ({
+    id: uid(), child_id, task_date: today, subject, title, target_amount, unit, study_min, break_min: 10,
+    done_amount: 0, study_seconds: 0, sort, created_at: nowIso(), updated_at: nowIso(),
+  })
+  return {
+    children: [
+      { id: DOJIN, name: '도진', default_study_min: 45, default_break_min: 10, sort: 1 },
+      { id: DOYEON, name: '도연', default_study_min: 45, default_break_min: 10, sort: 2 },
+    ],
+    members: [
+      { email: 'parent@demo', role: 'parent', child_id: null, display_name: '엄마' },
+      { email: 'dojin@demo', role: 'child', child_id: DOJIN, display_name: '도진' },
+      { email: 'doyeon@demo', role: 'child', child_id: DOYEON, display_name: '도연' },
+    ],
+    tasks: [
+      t(DOJIN, '수학', '수학 6문제 풀기', 6, '문제', 45, 1),
+      t(DOJIN, '영어', '영어 단어 20개 외우기', 20, '단어', 20, 2),
+      t(DOJIN, '국어 독해', '국어 독해 2지문 풀기', 2, '지문', 40, 3),
+      t(DOYEON, '수학', '수학 6문제 풀기', 6, '문제', 40, 1),
+      t(DOYEON, '영어', '영어 단어 5개 읽기', 5, '단어', 15, 2),
+      t(DOYEON, '책 읽기', '책 15분 읽기', 15, '분', 15, 3),
+    ],
+    logs: [],
+    timers: [],
+  }
+}
+
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY)
+    if (raw) return JSON.parse(raw)
+  } catch { /* ignore */ }
+  const db = seed()
+  save(db)
+  return db
+}
+function save(db) { localStorage.setItem(KEY, JSON.stringify(db)) }
+
+const bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('ddstudy-demo') : null
+const listeners = new Set()
+function notifyAll() {
+  bc?.postMessage('changed')
+  listeners.forEach((f) => f())
+}
+bc && (bc.onmessage = () => listeners.forEach((f) => f()))
+
+// 여러 탭에서 동시에 눌러도 한 번에 하나씩 처리 (서버의 행 잠금 역할)
+async function tx(fn) {
+  const run = () => {
+    const db = load()
+    const out = fn(db)
+    save(db)
+    return out
+  }
+  const result = navigator.locks ? await navigator.locks.request(KEY, run) : run()
+  notifyAll()
+  return result
+}
+
+function forbidden() { const e = new Error('forbidden'); e.code = '42501'; throw e }
+function meOf(db) {
+  const email = sessionStorage.getItem(SESSION_KEY)
+  return db.members.find((m) => m.email === email) || null
+}
+function canAccess(db, childId) {
+  const m = meOf(db)
+  return !!m && (m.role === 'parent' || m.child_id === childId)
+}
+function elapsedOf(a) {
+  let e = a.elapsed_before
+  if (a.status === 'running' && a.run_started_at) e += Math.max(0, Math.floor((Date.now() - new Date(a.run_started_at)) / 1000))
+  return Math.min(a.duration_seconds, e)
+}
+
+export function createDemoApi() {
+  const authCbs = new Set()
+  const emitAuth = () => authCbs.forEach((cb) => cb(sessionStorage.getItem(SESSION_KEY) ? { email: sessionStorage.getItem(SESSION_KEY) } : null))
+
+  const startTimer = (kind) => (taskId) => tx((db) => {
+    const t = db.tasks.find((x) => x.id === taskId)
+    if (!t || !canAccess(db, t.child_id)) forbidden()
+    if (db.timers.some((a) => a.child_id === t.child_id)) return { ok: false, reason: 'timer_exists' }
+    const a = {
+      child_id: t.child_id, id: uid(), kind, task_id: t.id, status: 'running',
+      duration_seconds: (kind === 'study' ? t.study_min : Math.max(1, t.break_min)) * 60,
+      elapsed_before: 0, run_started_at: nowIso(), created_at: nowIso(), updated_at: nowIso(),
+    }
+    db.timers.push(a)
+    return { ok: true, timer: a }
+  })
+
+  return {
+    isDemo: true,
+    async getSession() {
+      const e = sessionStorage.getItem(SESSION_KEY)
+      return e ? { email: e } : null
+    },
+    onAuthChange(cb) { authCbs.add(cb); return () => authCbs.delete(cb) },
+    async demoSignIn(email) { sessionStorage.setItem(SESSION_KEY, email); emitAuth() },
+    async signInWithGoogle() { throw new Error('미리보기 모드에서는 구글 로그인 대신 아래 버튼으로 들어가요.') },
+    async signOut() { sessionStorage.removeItem(SESSION_KEY); emitAuth() },
+    resetDemo() { localStorage.removeItem(KEY); notifyAll() },
+
+    async getMe() {
+      const db = load()
+      const m = meOf(db)
+      if (!m) return { registered: false }
+      return { registered: true, ...m, children: db.children.filter((c) => canAccess(db, c.id)) }
+    },
+    async getDay(childId, date) {
+      const db = load()
+      if (!canAccess(db, childId)) forbidden()
+      return {
+        server_now: nowIso(),
+        tasks: db.tasks.filter((t) => t.child_id === childId && t.task_date === date)
+          .sort((a, b) => a.sort - b.sort || a.created_at.localeCompare(b.created_at)),
+        timer: db.timers.find((a) => a.child_id === childId) || null,
+      }
+    },
+    startStudy: startTimer('study'),
+    startBreak: startTimer('break'),
+    setTimerState: (timerId, action) => tx((db) => {
+      const a = db.timers.find((x) => x.id === timerId)
+      if (!a) return { ok: false, reason: 'no_timer' }
+      if (!canAccess(db, a.child_id)) forbidden()
+      if (action === 'pause' && a.status === 'running') Object.assign(a, { elapsed_before: elapsedOf(a), run_started_at: null, status: 'paused' })
+      else if (action === 'resume' && a.status === 'paused') Object.assign(a, { run_started_at: nowIso(), status: 'running' })
+      else if (action === 'stop' && a.status !== 'stopped') Object.assign(a, { elapsed_before: elapsedOf(a), run_started_at: null, status: 'stopped' })
+      a.updated_at = nowIso()
+      return { ok: true, timer: a }
+    }),
+    recordStudy: (timerId, amount) => tx((db) => {
+      const a = db.timers.find((x) => x.id === timerId && x.kind === 'study')
+      if (!a || db.logs.some((l) => l.timer_id === timerId)) return { ok: false, reason: 'already_saved' }
+      if (!canAccess(db, a.child_id)) forbidden()
+      const secs = elapsedOf(a)
+      db.logs.push({ id: uid(), timer_id: a.id, task_id: a.task_id, child_id: a.child_id, study_seconds: secs, amount, created_at: nowIso() })
+      const t = db.tasks.find((x) => x.id === a.task_id)
+      t.done_amount += amount
+      t.study_seconds += secs
+      t.updated_at = nowIso()
+      db.timers = db.timers.filter((x) => x.id !== a.id)
+      return { ok: true, task: t, study_seconds: secs, amount }
+    }),
+    finishBreak: (timerId) => tx((db) => {
+      const a = db.timers.find((x) => x.id === timerId && x.kind === 'break')
+      if (a && !canAccess(db, a.child_id)) forbidden()
+      db.timers = db.timers.filter((x) => x.id !== timerId)
+      return { ok: true }
+    }),
+
+    saveTask: (task) => tx((db) => {
+      if (meOf(db)?.role !== 'parent') forbidden()
+      const fields = ['child_id', 'task_date', 'subject', 'title', 'target_amount', 'unit', 'study_min', 'break_min', 'sort']
+      if (task.id) {
+        const t = db.tasks.find((x) => x.id === task.id)
+        fields.forEach((f) => { if (task[f] !== undefined) t[f] = task[f] })
+        t.updated_at = nowIso()
+        return t
+      }
+      const t = { id: uid(), done_amount: 0, study_seconds: 0, created_at: nowIso(), updated_at: nowIso(), sort: 0 }
+      fields.forEach((f) => { if (task[f] !== undefined) t[f] = task[f] })
+      db.tasks.push(t)
+      return t
+    }),
+    deleteTask: (id) => tx((db) => {
+      if (meOf(db)?.role !== 'parent') forbidden()
+      db.tasks = db.tasks.filter((t) => t.id !== id)
+      db.timers = db.timers.filter((a) => a.task_id !== id)
+      db.logs = db.logs.filter((l) => l.task_id !== id)
+    }),
+    updateChild: (id, patch) => tx((db) => {
+      if (meOf(db)?.role !== 'parent') forbidden()
+      const c = db.children.find((x) => x.id === id)
+      Object.assign(c, patch)
+      return c
+    }),
+
+    subscribe(_childId, cb) {
+      listeners.add(cb)
+      const onStorage = (e) => { if (e.key === KEY) cb() }
+      window.addEventListener('storage', onStorage)
+      return () => { listeners.delete(cb); window.removeEventListener('storage', onStorage) }
+    },
+  }
+}

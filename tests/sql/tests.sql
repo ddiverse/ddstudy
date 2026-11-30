@@ -1,0 +1,90 @@
+\set ON_ERROR_STOP 1
+create or replace function pg_temp.ok(c boolean, msg text) returns text language plpgsql as $$
+begin if c is not true then raise exception 'FAIL: %', msg; end if; return 'PASS: ' || msg; end $$;
+\pset tuples_only on
+\pset format unaligned
+
+-- ===== 부모 =====
+set role authenticated;
+set request.jwt.claims = '{"email":"MOM@test.com"}';
+select pg_temp.ok((get_me()->>'role') = 'parent', '부모 로그인 → parent 역할(대소문자 무시)');
+select pg_temp.ok(jsonb_array_length(get_me()->'children') = 2, '부모는 두 아이 모두 보임');
+insert into tasks (child_id, task_date, subject, title, target_amount, unit, study_min, break_min)
+values ('00000000-0000-4000-a000-000000000001', (now() at time zone 'Asia/Seoul')::date, '수학', '수학 추가 3문제', 3, '문제', 45, 10);
+select pg_temp.ok((select count(*) from tasks where title='수학 추가 3문제') = 1, '부모가 도진이 과제 추가');
+
+-- ===== 도진 =====
+set request.jwt.claims = '{"email":"dojin@test.com"}';
+select pg_temp.ok((get_me()->>'role') = 'child' and jsonb_array_length(get_me()->'children') = 1, '도진 로그인 → 자기 정보만');
+select pg_temp.ok(jsonb_array_length(get_day('00000000-0000-4000-a000-000000000001', (now() at time zone 'Asia/Seoul')::date)->'tasks') = 4, '도진은 부모가 추가한 과제 포함 4개를 봄');
+
+-- 4/6 기록 → 일부 완료
+create temp table t_ids as select id from tasks where child_id='00000000-0000-4000-a000-000000000001' and title='수학 6문제 풀기';
+grant all on t_ids to authenticated;
+select pg_temp.ok((start_study((select id from t_ids))->>'ok')::boolean, '공부 시작');
+select pg_temp.ok((start_study((select id from t_ids))->>'reason') = 'timer_exists', '타이머는 한 번에 하나만');
+select pg_temp.ok((start_break((select id from t_ids))->>'reason') = 'timer_exists', '공부 중에는 휴식 타이머도 못 켬');
+-- 10분 지난 것처럼
+reset role; update active_timers set run_started_at = now() - interval '10 minutes' where child_id='00000000-0000-4000-a000-000000000001'; set role authenticated;
+select pg_temp.ok((set_timer_state((select id from active_timers), 'pause')->'timer'->>'elapsed_before')::int between 599 and 601, '일시정지 시 10분 경과 저장');
+-- 일시정지 상태로 1시간이 지나도 경과 시간 그대로
+reset role; update active_timers set updated_at = now() - interval '1 hour', created_at = now() - interval '2 hour' where child_id='00000000-0000-4000-a000-000000000001'; set role authenticated;
+select pg_temp.ok((select _elapsed(a) from active_timers a) between 599 and 601, '일시정지 중에는 시간이 흐르지 않음');
+select pg_temp.ok((set_timer_state((select id from active_timers), 'resume')->'timer'->>'status') = 'running', '이어서 하기');
+-- 다시 1시간 지나도(잠금) 최대 45분까지만
+reset role; update active_timers set run_started_at = now() - interval '1 hour' where child_id='00000000-0000-4000-a000-000000000001'; set role authenticated;
+select pg_temp.ok((select _elapsed(a) from active_timers a) = 2700, '잠금 중 지난 추가 시간은 45분 이상 쌓이지 않음');
+select pg_temp.ok((set_timer_state((select id from active_timers), 'stop')->'timer'->>'status') = 'stopped', '공부 끝내기 → 분량 입력 대기');
+select pg_temp.ok((record_study((select id from active_timers), 4)->'task'->>'done_amount')::int = 4, '4/6 기록');
+select pg_temp.ok((select done_amount = 4 and study_seconds = 2700 from tasks where id=(select id from t_ids)), '45분 공부 · 4/6문제 저장');
+select pg_temp.ok((select count(*) from active_timers) = 0, '기록 후 타이머 정리');
+-- 이어서 2문제 → 6/6
+select pg_temp.ok((start_study((select id from t_ids))->>'ok')::boolean, '일부 완료 과제 다시 시작');
+reset role; update active_timers set run_started_at = now() - interval '5 minutes'; set role authenticated;
+select pg_temp.ok((record_study((select id from active_timers), 2)->'task'->>'done_amount')::int = 6, '2문제 추가 → 6/6 완료');
+select pg_temp.ok((select study_seconds between 2999 and 3001 from tasks where id=(select id from t_ids)), '공부 시간 누적 50분');
+-- 휴식
+select pg_temp.ok((start_break((select id from t_ids))->'timer'->>'duration_seconds')::int = 600, '휴식 10분 시작');
+select pg_temp.ok((record_study((select id from active_timers), 3)->>'reason') = 'already_saved', '휴식 타이머로 분량 저장 불가');
+select pg_temp.ok((finish_break((select id from active_timers))->>'ok')::boolean, '휴식 끝');
+-- 아이는 과제를 직접 고칠 수 없음
+update tasks set done_amount = 999 where id=(select id from t_ids);
+select pg_temp.ok((select done_amount from tasks where id=(select id from t_ids)) = 6, '아이는 과제 숫자를 직접 고칠 수 없음(RLS)');
+
+-- ===== 도연 : 도진 것에 접근 불가 =====
+set request.jwt.claims = '{"email":"doyeon@test.com"}';
+select pg_temp.ok((select count(*) from tasks where child_id='00000000-0000-4000-a000-000000000001') = 0, '도연은 도진 과제를 조회할 수 없음');
+select pg_temp.ok((select count(*) from study_logs where child_id='00000000-0000-4000-a000-000000000001') = 0, '도연은 도진 기록을 조회할 수 없음');
+do $$ begin
+  perform get_day('00000000-0000-4000-a000-000000000001', current_date);
+  raise exception 'FAIL: get_day 가 막히지 않음';
+exception when insufficient_privilege then null; end $$;
+select 'PASS: 도연은 도진 하루 화면(get_day) 호출 불가';
+do $$ begin
+  perform start_study((select id from t_ids));
+  raise exception 'FAIL: start_study 가 막히지 않음';
+exception when insufficient_privilege then null; end $$;
+select 'PASS: 도연은 도진 과제로 타이머를 켤 수 없음';
+select pg_temp.ok(jsonb_array_length(get_me()->'children') = 1 and (get_me()->'children'->0->>'name') = '도연', '도연은 자기 정보만 받음');
+
+-- ===== 등록 안 된 계정 =====
+set request.jwt.claims = '{"email":"stranger@gmail.com"}';
+select pg_temp.ok((get_me()->>'registered')::boolean = false, '등록 안 된 계정은 not registered');
+select pg_temp.ok((select count(*) from tasks) = 0, '등록 안 된 계정은 과제 0개');
+insert into tasks (child_id, task_date, subject, title, target_amount, unit, study_min, break_min)
+select '00000000-0000-4000-a000-000000000001', current_date, 'x','x',1,'문제',1,1 where false;
+do $$ begin
+  insert into tasks (child_id, task_date, subject, title, target_amount, unit, study_min, break_min)
+  values ('00000000-0000-4000-a000-000000000001', current_date, 'x','x',1,'문제',1,1);
+  raise exception 'FAIL: 낯선 계정이 과제를 추가함';
+exception when insufficient_privilege then null; end $$;
+select 'PASS: 등록 안 된 계정은 과제 추가 불가';
+
+-- ===== 로그인 안 한 상태(anon) =====
+reset role; set role anon;
+do $$ begin
+  perform get_me();
+  raise exception 'FAIL: anon 이 get_me 호출';
+exception when insufficient_privilege then null; end $$;
+select 'PASS: 로그인 안 하면 함수 호출 불가';
+reset role;
