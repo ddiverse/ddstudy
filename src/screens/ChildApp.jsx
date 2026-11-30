@@ -21,6 +21,8 @@ export default function ChildApp({ me }) {
       .catch(() => {})
   }, [me.child_id, date])
   const dismiss = school[isoWeekday(date)]
+  const [books, setBooks] = useState([])
+  useEffect(() => { api.getBooks(me.child_id).then(setBooks).catch(() => {}) }, [me.child_id])
 
   const timer = timerInfo(day.timer, now + day.offset)
   const timerTask = timer && day.tasks.find((t) => t.id === timer.task_id)
@@ -40,7 +42,7 @@ export default function ChildApp({ me }) {
 
   let panel = null
   if (timer?.kind === 'study' && timerTask && (timer.status === 'stopped' || timer.expired)) {
-    panel = <RecordPanel key={timer.id} timer={timer} task={timerTask} busy={busy}
+    panel = <RecordPanel key={timer.id} timer={timer} task={timerTask} busy={busy} books={books}
       onSave={(amount, groups) => act(async () => {
         const r = await api.recordStudy(timer.id, amount)
         // 틀린 문제는 다른 기기에서 먼저 기록했더라도 이 기기에서 적은 것을 저장
@@ -189,7 +191,7 @@ function StudyPanel({ timer, task, busy, onPause, onResume, onStop }) {
   )
 }
 
-function RecordPanel({ timer, task, busy, onSave }) {
+function RecordPanel({ timer, task, busy, books, onSave }) {
   const left = Math.max(0, task.target_amount - task.done_amount)
   const [n, setN] = useState(0)
   const unit = task.unit === '단어' ? '개' : task.unit
@@ -215,29 +217,24 @@ function RecordPanel({ timer, task, busy, onSave }) {
       {left > 0 && <button className="btn" onClick={() => setN(left)}>남은 {amountText(left, task.unit)} 다 했어요</button>}
       <div className="muted">기록하면 {task.done_amount + n}/{task.target_amount}{unit}</div>
       {wrong
-        ? <WrongInput childKey={task.child_id} subject={task.subject} value={wrong} onChange={setWrong} />
+        ? <WrongInput subject={task.subject} books={books} value={wrong} onChange={setWrong} />
         : <button className="btn" onClick={() => setWrong({ groups: [], draft: null })}>✏️ 틀린 문제 적기</button>}
       <button className="btn btn-primary btn-xl" disabled={busy} onClick={save}>기록하기</button>
     </div>
   )
 }
 
-// 틀린 문제: 교재 고르기 → (문제집이면 쪽) → 번호. 문제집 이름은 이 기기에 기억
-function WrongInput({ childKey, subject, value, onChange }) {
-  const key = `ddstudy-books-${childKey}-${subject}`
-  const [books, setBooks] = useState(() => { try { return JSON.parse(localStorage.getItem(key)) || [] } catch { return [] } })
-  const [newBook, setNewBook] = useState('')
-  const d = value.draft || { source: '', page: '', numbers: '' }
+// 틀린 문제: 엄마가 등록한 문제집(또는 매쓰플랫)을 고르고 → 쪽 → 번호
+function WrongInput({ subject, books, value, onChange }) {
+  const options = [
+    ...(subject === '수학' ? [MATHFLAT] : []),
+    ...books.filter((b) => !b.subject || b.subject === subject).map((b) => b.name),
+  ]
+  const d = value.draft || { source: options.length === 1 ? options[0] : '', page: '', numbers: '' }
   const setD = (patch) => onChange({ ...value, draft: { ...d, ...patch } })
   const nums = parseNumbers(d.numbers)
-  function remember(name) {
-    const next = [name, ...books.filter((b) => b !== name)].slice(0, 6)
-    setBooks(next)
-    try { localStorage.setItem(key, JSON.stringify(next)) } catch { /* ignore */ }
-  }
   function addGroup() {
     if (!d.source || !nums.length) return
-    if (d.source !== MATHFLAT) remember(d.source)
     onChange({ groups: [...value.groups, { source: d.source, page: d.page, numbers: nums }], draft: { source: d.source, page: '', numbers: '' } })
   }
   return (
@@ -249,23 +246,22 @@ function WrongInput({ childKey, subject, value, onChange }) {
           <button className="btn-link" aria-label="지우기" onClick={() => onChange({ ...value, groups: value.groups.filter((_, j) => j !== i) })}>✕</button>
         </div>
       ))}
+      {!options.length && <p className="muted small">아직 등록된 {subject} 문제집이 없어요. 엄마에게 등록해 달라고 하세요.</p>}
       <div className="row gap wrap center-row">
-        {[MATHFLAT, ...books].map((b) => (
+        {options.map((b) => (
           <button key={b} type="button" className={`pill ${d.source === b ? 'on' : ''}`} onClick={() => setD({ source: b })}>{b}</button>
         ))}
       </div>
-      <div className="row gap">
-        <input className="grow" aria-label="문제집 이름" placeholder="다른 문제집 이름" value={newBook} onChange={(e) => setNewBook(e.target.value)} />
-        <button type="button" className="btn" disabled={!newBook.trim()} onClick={() => { const b = newBook.trim(); remember(b); setD({ source: b }); setNewBook('') }}>추가</button>
-      </div>
       {d.source && (
         <>
-          {d.source !== MATHFLAT && (
-            <label className="row gap">쪽<input className="mini" inputMode="numeric" aria-label="쪽" value={d.page} onChange={(e) => setD({ page: e.target.value })} /></label>
-          )}
-          <input aria-label="틀린 문제 번호" inputMode="decimal" placeholder="번호 예: 3, 7, 12" value={d.numbers} onChange={(e) => setD({ numbers: e.target.value })} />
+          <div className="row gap wrap">
+            {d.source !== MATHFLAT && (
+              <label className="row gap"><input className="mini" inputMode="numeric" aria-label="쪽" value={d.page} onChange={(e) => setD({ page: e.target.value })} />쪽</label>
+            )}
+            <input className="grow" aria-label="틀린 문제 번호" inputMode="decimal" placeholder="번호 예: 3, 7, 12" value={d.numbers} onChange={(e) => setD({ numbers: e.target.value })} />
+          </div>
           {nums.length > 0 && <div className="muted small">{d.source}{d.page ? ` ${d.page}쪽` : ''} · {nums.join(', ')}번 ({nums.length}문제)</div>}
-          <button type="button" className="btn" disabled={!nums.length} onClick={addGroup}>+ 다른 교재·쪽도 적기</button>
+          <button type="button" className="btn" disabled={!nums.length} onClick={addGroup}>+ 다른 문제집·쪽도 적기</button>
         </>
       )}
     </div>

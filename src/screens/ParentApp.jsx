@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
 import WeekView, { SchoolTimesForm } from './WeekView.jsx'
 import ReviewView from './ReviewView.jsx'
+import BooksForm from './BooksForm.jsx'
 import { useDay, useNow, useToast, useWide } from '../lib/hooks.js'
 import {
   addDays, autoTitle, BREAK_PRESETS, clock, dateLabel, kstToday, minutesText, progressText,
@@ -16,6 +17,7 @@ export default function ParentApp({ me }) {
   const [editing, setEditing] = useState(null) // null | 'new' | task
   const [showDefaults, setShowDefaults] = useState(false)
   const [showSchool, setShowSchool] = useState(false)
+  const [showBooks, setShowBooks] = useState(false)
   const [view, setView] = useState('day') // 'day' | 'week' | 'review'
   const [wrong, setWrong] = useState([])
   const day = useDay(childId, date)
@@ -92,8 +94,9 @@ export default function ParentApp({ me }) {
         <div className="defaults row between wrap">
           <span className="muted">{child.name} 기본값: 공부 {child.default_study_min}분 · 쉬기 {child.default_break_min}분</span>
           <span className="row gap">
-            <button className="btn-link" onClick={() => { setShowSchool(!showSchool); setShowDefaults(false) }}>{showSchool ? '닫기' : '하교 시간'}</button>
-            <button className="btn-link" onClick={() => { setShowDefaults(!showDefaults); setShowSchool(false) }}>{showDefaults ? '닫기' : '기본값 바꾸기'}</button>
+            <button className="btn-link" onClick={() => { setShowBooks(!showBooks); setShowSchool(false); setShowDefaults(false) }}>{showBooks ? '닫기' : '문제집'}</button>
+            <button className="btn-link" onClick={() => { setShowSchool(!showSchool); setShowDefaults(false); setShowBooks(false) }}>{showSchool ? '닫기' : '하교 시간'}</button>
+            <button className="btn-link" onClick={() => { setShowDefaults(!showDefaults); setShowSchool(false); setShowBooks(false) }}>{showDefaults ? '닫기' : '기본값 바꾸기'}</button>
           </span>
         </div>
       )}
@@ -105,6 +108,7 @@ export default function ParentApp({ me }) {
         }} onError={showToast} />
       )}
 
+      {showBooks && child && <BooksForm key={child.id} child={child} onToast={showToast} />}
       {showSchool && child && (
         <SchoolTimesForm key={child.id} child={child} onError={showToast}
           onSaved={() => { setShowSchool(false); showToast('하교 시간을 저장했어요.') }} />

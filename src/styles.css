@@ -192,3 +192,4 @@ h3 { font-size: 18px; margin: 0 0 8px; }
 .retry-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 600 17px/1.6 inherit; font-family: inherit; }
 .review details summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; }
 .toolbar .seg { flex-wrap: wrap; }
+.no-shrink { flex-shrink: 0; white-space: nowrap; }

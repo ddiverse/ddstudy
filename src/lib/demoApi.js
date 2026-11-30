@@ -42,6 +42,12 @@ function seed() {
     ],
     logs: [],
     timers: [],
+    books: [
+      { id: uid(), child_id: DOJIN, subject: '수학', name: '최상위 수학 6-1', sort: 0, created_at: nowIso() },
+      { id: uid(), child_id: DOJIN, subject: '국어 독해', name: '빠작 비문학 독해', sort: 0, created_at: nowIso() },
+      { id: uid(), child_id: DOYEON, subject: '수학', name: '쎈 수학 3-1', sort: 0, created_at: nowIso() },
+      { id: uid(), child_id: DOYEON, subject: '수학', name: '디딤돌 기본 3-1', sort: 0, created_at: nowIso() },
+    ],
     school: [1, 2, 3, 4, 5].flatMap((d) => [
       { child_id: DOJIN, weekday: d, dismiss_time: d === 3 ? '14:30' : '15:20' },
       { child_id: DOYEON, weekday: d, dismiss_time: d === 3 ? '12:40' : '13:40' },
@@ -208,6 +214,23 @@ export function createDemoApi() {
       if (meOf(db)?.role !== 'parent') forbidden()
       db.school = (db.school || []).filter((r) => r.child_id !== childId)
       for (let d = 1; d <= 7; d++) if (times[d]) db.school.push({ child_id: childId, weekday: d, dismiss_time: times[d] })
+    }),
+    async getBooks(childId) {
+      const db = load()
+      if (!canAccess(db, childId)) forbidden()
+      return (db.books || []).filter((b) => b.child_id === childId)
+    },
+    saveBook: (b) => tx((db) => {
+      if (meOf(db)?.role !== 'parent') forbidden()
+      db.books = db.books || []
+      if (b.id) { const x = db.books.find((y) => y.id === b.id); Object.assign(x, { subject: b.subject || '', name: b.name.trim() }); return x }
+      const x = { id: uid(), child_id: b.child_id, subject: b.subject || '', name: b.name.trim(), sort: 0, created_at: nowIso() }
+      db.books.push(x)
+      return x
+    }),
+    deleteBook: (id) => tx((db) => {
+      if (meOf(db)?.role !== 'parent') forbidden()
+      db.books = (db.books || []).filter((b) => b.id !== id)
     }),
     addWrongItems: (taskId, source, page, numbers) => tx((db) => {
       const t = db.tasks.find((x) => x.id === taskId)

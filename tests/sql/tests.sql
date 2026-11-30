@@ -122,3 +122,17 @@ update wrong_items set status = 'retry', checked_at = now() where problem_no = '
 update wrong_items set status = 'ok', checked_at = now() where problem_no in ('3', '12');
 select pg_temp.ok((select count(*) from wrong_items where status='retry') = 1 and (select count(*) from wrong_items where status='ok') = 2, '부모가 확인 완료·다시 풀기 표시');
 reset role;
+
+-- ===== 문제집 =====
+set role authenticated;
+set request.jwt.claims = '{"email":"mom@test.com"}';
+insert into books (child_id, subject, name) values ('00000000-0000-4000-a000-000000000002', '수학', '쎈 수학 3-1'), ('00000000-0000-4000-a000-000000000001', '수학', '최상위 6-1');
+select pg_temp.ok((select count(*) from books) = 2, '부모가 아이별 문제집 등록');
+set request.jwt.claims = '{"email":"doyeon@test.com"}';
+select pg_temp.ok((select count(*) from books) = 1 and (select name from books) = '쎈 수학 3-1', '도연은 자기 문제집만 보임');
+do $$ begin
+  insert into books (child_id, subject, name) values ('00000000-0000-4000-a000-000000000002', '수학', '몰래');
+  raise exception 'FAIL: 아이가 문제집 등록';
+exception when insufficient_privilege then null; end $$;
+select 'PASS: 아이는 문제집을 등록할 수 없음';
+reset role;

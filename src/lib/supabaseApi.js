@@ -69,6 +69,16 @@ export function createSupabaseApi(url, key) {
       if (set.length) check(await sb.from('school_times').upsert(set.map((d) => ({ child_id: childId, weekday: d, dismiss_time: times[d] }))))
       if (del.length) check(await sb.from('school_times').delete().eq('child_id', childId).in('weekday', del))
     },
+    // 문제집
+    async getBooks(childId) {
+      return check(await sb.from('books').select('*').eq('child_id', childId).order('sort').order('created_at'))
+    },
+    async saveBook(b) {
+      const row = { child_id: b.child_id, subject: b.subject || '', name: b.name.trim() }
+      if (b.id) return check(await sb.from('books').update(row).eq('id', b.id).select().single())
+      return check(await sb.from('books').insert(row).select().single())
+    },
+    async deleteBook(id) { check(await sb.from('books').delete().eq('id', id)) },
     // 틀린 문제
     addWrongItems: (taskId, source, page, numbers) =>
       rpc('add_wrong_items', { p_task: taskId, p_source: source, p_page: page || '', p_numbers: numbers }),

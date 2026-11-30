@@ -399,6 +399,29 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------
+-- 문제집 (004_books.sql 과 같은 내용)
+-- ---------------------------------------------------------------------
+create table if not exists public.books (
+  id uuid primary key default gen_random_uuid(),
+  child_id uuid not null references public.children(id) on delete cascade,
+  subject text not null default '',   -- 비우면 모든 과목에서 보임
+  name text not null check (length(trim(name)) between 1 and 40),
+  sort int not null default 0,
+  created_at timestamptz not null default now()
+);
+alter table public.books enable row level security;
+drop policy if exists books_read on public.books;
+create policy books_read on public.books for select to authenticated using (public.can_access_child(child_id));
+drop policy if exists books_parent_insert on public.books;
+create policy books_parent_insert on public.books for insert to authenticated with check (public.is_parent());
+drop policy if exists books_parent_update on public.books;
+create policy books_parent_update on public.books for update to authenticated using (public.is_parent()) with check (public.is_parent());
+drop policy if exists books_parent_delete on public.books;
+create policy books_parent_delete on public.books for delete to authenticated using (public.is_parent());
+grant select, insert, update, delete on public.books to authenticated;
+revoke all on public.books from anon;
+
+-- ---------------------------------------------------------------------
 -- 실시간 동기화 : 과제와 타이머 변경을 다른 기기로 바로 보냄
 -- ---------------------------------------------------------------------
 do $$
