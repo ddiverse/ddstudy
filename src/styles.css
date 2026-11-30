@@ -224,3 +224,17 @@ h3 { font-size: 18px; margin: 0 0 8px; }
 .day-pill { min-width: 48px; }
 .assign { background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
 .help { margin: 0; }
+/* 기본 과제 */
+.plan-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.plan-day { min-height: 64px; border: 1px solid var(--line); background: var(--card); border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 6px 2px; cursor: pointer; }
+.plan-day b { font-size: 18px; }
+.plan-day span { font-size: 13px; color: var(--muted); }
+.plan-day small { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.plan-day.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.plan-day.on span, .plan-day.on small { color: #fff; }
+.plan-total { background: var(--primary-soft); border-radius: 12px; padding: 10px 12px; }
+.tag-fill { font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #fff1d6; color: #9a5b00; }
+.plan-form { border-top: 1px solid var(--line); padding-top: 12px; }
+.check-line { flex-direction: row !important; align-items: center; gap: 10px !important; min-height: 48px; font-weight: 600; }
+.check-line input { width: 24px; height: 24px; min-height: 24px !important; flex-shrink: 0; }
+.fill-hint { color: #9a5b00; font-weight: 700; }

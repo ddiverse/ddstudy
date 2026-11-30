@@ -4,6 +4,7 @@ import WeekView from './WeekView.jsx'
 import ReviewView from './ReviewView.jsx'
 import BooksForm from './BooksForm.jsx'
 import TodayView from './TodayView.jsx'
+import PlanView, { applyPlan } from './PlanView.jsx'
 import { useDay, useNow, useToast, useWide } from '../lib/hooks.js'
 import {
   addDays, autoTitle, BREAK_PRESETS, clock, dateLabel, isoWeekday, kstToday, minutesText, progressText,
@@ -38,6 +39,21 @@ export default function ParentApp({ me }) {
   useEffect(() => { setWrong([]); loadWrong() }, [loadWrong])
   useEffect(() => api.subscribe(childId, loadWrong), [childId, loadWrong])
   const pendingCount = wrong.filter((w) => w.status === 'pending').length
+
+  // 요일별 기본 과제
+  const [plan, setPlan] = useState([])
+  const loadPlan = useCallback(() => {
+    if (!childId) return
+    api.getPlan(childId).then(setPlan).catch(() => setPlan([]))
+  }, [childId])
+  useEffect(() => { setPlan([]); loadPlan() }, [loadPlan])
+  const fillTitles = new Set(plan.filter((x) => x.fill_daily).map((x) => x.title))
+  const dayPlan = plan.filter((x) => x.weekday === isoWeekday(date))
+  const [applying, setApplying] = useState(false)
+  async function applyDay() {
+    setApplying(true)
+    try { const r = await applyPlan(childId, plan, [date]); showToast(`기본 과제 ${r.added}개를 넣었어요.`) } catch (e) { showToast(e.message) } finally { setApplying(false); day.reload() }
+  }
 
   // 그날 아이가 기록한 집 도착 시간
   const [arrivedAt, setArrivedAt] = useState(null)
@@ -87,6 +103,7 @@ export default function ParentApp({ me }) {
           <button role="tab" aria-selected={view === 'today'} className={view === 'today' ? 'on' : ''} onClick={() => setView('today')}>오늘 한눈에</button>
           <button role="tab" aria-selected={view === 'day'} className={view === 'day' ? 'on' : ''} onClick={() => setView('day')}>하루 과제</button>
           <button role="tab" aria-selected={view === 'week'} className={view === 'week' ? 'on' : ''} onClick={() => setView('week')}>주간 요약</button>
+          <button role="tab" aria-selected={view === 'plan'} className={view === 'plan' ? 'on' : ''} onClick={() => setView('plan')}>기본 과제</button>
           <button role="tab" aria-selected={view === 'review'} className={view === 'review' ? 'on' : ''} onClick={() => setView('review')}>
             같이 볼 문제{pendingCount > 0 && <span className="badge" data-testid="pending-count">{pendingCount}</span>}
           </button>
@@ -125,6 +142,8 @@ export default function ParentApp({ me }) {
         <TodayView children={children}
           onOpenDay={(id) => { setChildId(id); setDate(kstToday()); setView('day') }}
           onOpenReview={(id) => { setChildId(id); setView('review') }} />
+      ) : view === 'plan' && child ? (
+        <PlanView key={child.id} child={child} plan={plan} reload={loadPlan} onToast={showToast} />
       ) : view === 'review' && child ? (
         <ReviewView key={child.id} child={child} items={wrong} reload={loadWrong} onToast={showToast} />
       ) : view === 'week' && child ? (
@@ -149,7 +168,12 @@ export default function ParentApp({ me }) {
               onError={showToast} />
           )}
           {day.error && <p className="error">{day.error}</p>}
-          {!day.loading && !day.tasks.length && <div className="card muted">이 날은 과제가 없어요. ‘과제 추가’를 눌러 등록하세요.</div>}
+          {!day.loading && !day.tasks.length && (dayPlan.length ? (
+            <div className="card col gap" data-testid="apply-day">
+              <span>이 날은 과제가 없어요. {WEEKDAYS[isoWeekday(date) - 1]}요일 기본 과제 {dayPlan.length}개를 넣을까요?</span>
+              <button className="btn btn-primary" disabled={applying} onClick={applyDay}>기본 과제 {dayPlan.length}개 넣기</button>
+            </div>
+          ) : <div className="card muted">이 날은 과제가 없어요. ‘과제 추가’를 눌러 등록하세요.</div>)}
           <ul className="task-list">
             {day.tasks.map((t) => {
               const st = taskStatus(t, timer)
@@ -161,6 +185,7 @@ export default function ParentApp({ me }) {
                     <span className={`status ${STATUS_CLASS[st]}`}>{st}</span>
                   </div>
                   <div className="task-title">{t.title}</div>
+                  {fillTitles.has(t.title) && <div className="small fill-hint">📝 오늘 범위를 적어 주세요 (‘수정’에서 할 일과 분량)</div>}
                   <div className="stats">
                     <span>목표 <b>{t.target_amount}{t.unit === '단어' ? '개' : t.unit}</b></span>
                     <span>완료 <b>{progressText(t)}</b></span>

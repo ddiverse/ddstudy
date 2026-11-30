@@ -95,6 +95,19 @@ export function createSupabaseApi(url, key) {
       check(await sb.from('wrong_items').update({ status, checked_at: status === 'pending' ? null : new Date().toISOString() }).in('id', ids))
     },
     async deleteWrongItem(id) { check(await sb.from('wrong_items').delete().eq('id', id)) },
+    // 요일별 기본 과제
+    async getPlan(childId) {
+      return check(await sb.from('plan_items').select('*').eq('child_id', childId).order('weekday').order('sort').order('created_at'))
+    },
+    async savePlanItem(it) {
+      const row = {
+        child_id: it.child_id, weekday: it.weekday, sort: it.sort ?? 0, subject: it.subject, title: it.title,
+        target_amount: it.target_amount, unit: it.unit, study_min: it.study_min, break_min: it.break_min, fill_daily: !!it.fill_daily,
+      }
+      if (it.id) return check(await sb.from('plan_items').update(row).eq('id', it.id).select().single())
+      return check(await sb.from('plan_items').insert(row).select().single())
+    },
+    async deletePlanItem(id) { check(await sb.from('plan_items').delete().eq('id', id)) },
     async updateChild(id, patch) { return check(await sb.from('children').update(patch).eq('id', id).select().single()) },
 
     // 다른 기기에서 바뀌면 cb 호출 (과제, 타이머)

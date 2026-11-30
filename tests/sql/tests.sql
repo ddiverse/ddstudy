@@ -155,3 +155,22 @@ select pg_temp.ok((select count(*) from arrivals) = 0, '도진은 도연 도착 
 set request.jwt.claims = '{"email":"mom@test.com"}';
 select pg_temp.ok((select count(*) from arrivals) = 1, '부모는 도착 시간을 봄');
 reset role;
+
+-- ===== 요일별 기본 과제 =====
+\i supabase/006_plan.sql
+\i supabase/006_plan.sql
+select pg_temp.ok((select count(*) from plan_items) = 26, '006 두 번 실행해도 도진 기본 세트 26장만');
+select pg_temp.ok((select sum(study_min) from plan_items where weekday = 1 and title like '수학%') = 40
+  and (select sum(study_min) from plan_items where weekday = 4 and title like '수학%') = 30, '수학 합계 월 40분, 목 30분');
+set role authenticated;
+set request.jwt.claims = '{"email":"doyeon@test.com"}';
+select pg_temp.ok((select count(*) from plan_items) = 0, '도연은 도진 기본 과제를 볼 수 없음');
+do $$ begin
+  insert into plan_items (child_id, weekday, subject, title, target_amount, unit, study_min, break_min) values ('00000000-0000-4000-a000-000000000002', 1, '수학', '몰래', 1, '쪽', 10, 5);
+  raise exception 'FAIL: 아이가 기본 과제 등록';
+exception when insufficient_privilege then null; end $$;
+select 'PASS: 아이는 기본 과제를 만들 수 없음';
+set request.jwt.claims = '{"email":"mom@test.com"}';
+update plan_items set study_min = 22 where weekday = 1 and title = '영어 문법 개념·문제 풀이';
+select pg_temp.ok((select study_min from plan_items where weekday = 1 and title = '영어 문법 개념·문제 풀이') = 22, '부모가 기본 과제 수정');
+reset role;

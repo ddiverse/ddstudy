@@ -456,6 +456,36 @@ revoke execute on function public.set_arrival(uuid, time) from public, anon;
 grant execute on function public.set_arrival(uuid, time) to authenticated;
 
 -- ---------------------------------------------------------------------
+-- 요일별 기본 과제 (006_plan.sql 과 같은 표. 도진이 기본 세트는 006 에만 있어요)
+-- ---------------------------------------------------------------------
+create table if not exists public.plan_items (
+  id uuid primary key default gen_random_uuid(),
+  child_id uuid not null references public.children(id) on delete cascade,
+  weekday int not null check (weekday between 1 and 7), -- 1=월 … 7=일
+  sort int not null default 0,
+  subject text not null,
+  title text not null check (length(trim(title)) between 1 and 80),
+  target_amount int not null check (target_amount between 1 and 10000),
+  unit text not null,
+  study_min int not null check (study_min between 1 and 180),
+  break_min int not null check (break_min between 0 and 60),
+  fill_daily boolean not null default false, -- 그날 범위를 부모가 적어야 하는 카드
+  created_at timestamptz not null default now()
+);
+create index if not exists plan_items_child on public.plan_items (child_id, weekday, sort);
+alter table public.plan_items enable row level security;
+drop policy if exists plan_read on public.plan_items;
+create policy plan_read on public.plan_items for select to authenticated using (public.can_access_child(child_id));
+drop policy if exists plan_parent_insert on public.plan_items;
+create policy plan_parent_insert on public.plan_items for insert to authenticated with check (public.is_parent());
+drop policy if exists plan_parent_update on public.plan_items;
+create policy plan_parent_update on public.plan_items for update to authenticated using (public.is_parent()) with check (public.is_parent());
+drop policy if exists plan_parent_delete on public.plan_items;
+create policy plan_parent_delete on public.plan_items for delete to authenticated using (public.is_parent());
+grant select, insert, update, delete on public.plan_items to authenticated;
+revoke all on public.plan_items from anon;
+
+-- ---------------------------------------------------------------------
 -- 실시간 동기화 : 과제와 타이머 변경을 다른 기기로 바로 보냄
 -- ---------------------------------------------------------------------
 do $$

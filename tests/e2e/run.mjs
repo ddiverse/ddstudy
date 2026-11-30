@@ -370,6 +370,40 @@ try {
     await c.close()
   }
 
+  // ===== 추가 : 요일별 기본 과제 (도진이 기본 세트) =====
+  const ctx11 = await browser.newContext({ ...devices['iPhone 15'] })
+  await resetDemo(ctx11)
+  const mom11 = await open(ctx11, '부모')
+  await mom11.getByRole('tab', { name: '기본 과제' }).click()
+  await mom11.getByRole('tab', { name: /^월/ }).click()
+  const monCards = await mom11.getByTestId('plan-day').locator('.plan-item').count()
+  const monTot = await mom11.getByTestId('plan-total').textContent()
+  await mom11.screenshot({ path: `${SHOTS}/iphone-plan-monday.png`, fullPage: true })
+  check('11-1. 도진 월요일 기본 과제 4장, 공부 1시간 30분 + 카드 사이 쉬기 30분', monCards === 4 && monTot.includes('1시간 30분') && monTot.includes('쉬기 30분') && monTot.includes('2시간'), `${monCards}장 / ${monTot}`)
+  await mom11.getByRole('tab', { name: /^목/ }).click()
+  const thu = await mom11.getByTestId('plan-day').locator('.task-title').allTextContents()
+  check('11-2. 목요일: 수학 두 카드 뒤 영단어 (수학 15+15분)', thu.length === 3 && thu[2].startsWith('영단어'), thu.join(' / '))
+  await mom11.getByTestId('apply-panel').getByRole('button', { name: /넣기/ }).click()
+  await mom11.waitForTimeout(500)
+  const d11 = await db(mom11)
+  const n1 = d11.tasks.filter((t) => t.child_id === 'demo-child-dojin').length
+  await mom11.getByTestId('apply-panel').getByRole('button', { name: /넣기/ }).click()
+  await mom11.waitForTimeout(500)
+  const n2 = (await db(mom11)).tasks.filter((t) => t.child_id === 'demo-child-dojin').length
+  check('11-3. 그 주 일요일까지 한 번에 넣기, 두 번 눌러도 겹치지 않음', n1 > 3 && n1 === n2, `${n1} → ${n2}`)
+  await mom11.getByRole('tab', { name: '하루 과제' }).click()
+  const hint = await mom11.locator('.ptask', { hasText: '수학 6-2 현행' }).locator('.fill-hint').count()
+  // 비어 있는 날 → 기본 과제 넣기
+  for (let i = 0; i < 9; i++) await mom11.getByRole('button', { name: '다음날' }).click()
+  await mom11.getByTestId('apply-day').getByRole('button').click()
+  await mom11.locator('.ptask').first().waitFor()
+  const filled = await mom11.locator('.ptask').count()
+  await mom11.screenshot({ path: `${SHOTS}/iphone-plan-applied.png`, fullPage: true })
+  check('11-4. 범위 입력 표시 + 빈 날에 기본 과제 버튼으로 채우기', hint === 1 && filled >= 3, `표시 ${hint}, ${filled}개`)
+  const ovf11 = await mom11.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
+  check('11-5. 기본 과제 화면 가로 스크롤 없음 (아이폰)', !ovf11)
+  await ctx11.close()
+
   // ===== 시나리오 7 : 화면 크기 모의 테스트 =====
   const sizes = [
     ['iphone-portrait', devices['iPhone 15']],
