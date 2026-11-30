@@ -21,8 +21,14 @@ export default function ParentApp({ me }) {
 
   useEffect(() => { setEditing(null) }, [childId, date])
 
+  const [confirmDel, setConfirmDel] = useState(null) // 한 번 더 눌러야 삭제
   async function remove(t) {
-    if (!window.confirm(`'${t.title}' 과제를 지울까요? 기록도 함께 지워져요.`)) return
+    if (confirmDel !== t.id) {
+      setConfirmDel(t.id)
+      setTimeout(() => setConfirmDel((c) => (c === t.id ? null : c)), 4000)
+      return
+    }
+    setConfirmDel(null)
     try { await api.deleteTask(t.id); showToast('지웠어요.') } catch (e) { showToast(e.message) }
     day.reload()
   }
@@ -107,7 +113,7 @@ export default function ParentApp({ me }) {
                   )}
                   <div className="row gap">
                     <button className="btn" onClick={() => setEditing(t)}>수정</button>
-                    <button className="btn btn-danger" onClick={() => remove(t)}>삭제</button>
+                    <button className="btn btn-danger" onClick={() => remove(t)}>{confirmDel === t.id ? '한 번 더 누르면 삭제 (기록도 지워져요)' : '삭제'}</button>
                   </div>
                 </li>
               )
