@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
 import WeekView from './WeekView.jsx'
-import ReviewView from './ReviewView.jsx'
-import BooksForm from './BooksForm.jsx'
 import TodayView from './TodayView.jsx'
 import PlanView, { applyPlan } from './PlanView.jsx'
 import { useDay, useNow, useToast, useWide } from '../lib/hooks.js'
@@ -18,11 +16,9 @@ export default function ParentApp({ me }) {
   const [date, setDate] = useState(kstToday())
   const [editing, setEditing] = useState(null) // null | 'new' | task
   const [showDefaults, setShowDefaults] = useState(false)
-  const [showBooks, setShowBooks] = useState(false)
-  const [view, setViewRaw] = useState(() => { try { return sessionStorage.getItem('ddstudy-parent-view') || 'today' } catch { return 'today' } }) // 'today' | 'day' | 'week' | 'review'
+  const [view, setViewRaw] = useState(() => { try { const v = sessionStorage.getItem('ddstudy-parent-view'); return ['today', 'day', 'week', 'plan'].includes(v) ? v : 'today' } catch { return 'today' } }) // 'today' | 'day' | 'week' | 'plan'
   const setView = (v) => { setViewRaw(v); try { sessionStorage.setItem('ddstudy-parent-view', v) } catch { /* 무시 */ } }
   const [showCopy, setShowCopy] = useState(false)
-  const [wrong, setWrong] = useState([])
   const day = useDay(childId, date)
   const wide = useWide()
   const [toast, showToast] = useToast()
@@ -31,14 +27,6 @@ export default function ParentApp({ me }) {
 
   useEffect(() => { setEditing(null); setShowCopy(false) }, [childId, date])
 
-  // 틀린 문제 (탭 숫자와 '같이 볼 문제' 화면에 사용)
-  const loadWrong = useCallback(() => {
-    if (!childId) return
-    api.getWrongItems(childId).then(setWrong).catch(() => {})
-  }, [childId])
-  useEffect(() => { setWrong([]); loadWrong() }, [loadWrong])
-  useEffect(() => api.subscribe(childId, loadWrong), [childId, loadWrong])
-  const pendingCount = wrong.filter((w) => w.status === 'pending').length
 
   // 요일별 기본 과제
   const [plan, setPlan] = useState([])
@@ -104,9 +92,6 @@ export default function ParentApp({ me }) {
           <button role="tab" aria-selected={view === 'day'} className={view === 'day' ? 'on' : ''} onClick={() => setView('day')}>하루 과제</button>
           <button role="tab" aria-selected={view === 'week'} className={view === 'week' ? 'on' : ''} onClick={() => setView('week')}>주간 요약</button>
           <button role="tab" aria-selected={view === 'plan'} className={view === 'plan' ? 'on' : ''} onClick={() => setView('plan')}>기본 과제</button>
-          <button role="tab" aria-selected={view === 'review'} className={view === 'review' ? 'on' : ''} onClick={() => setView('review')}>
-            같이 볼 문제{pendingCount > 0 && <span className="badge" data-testid="pending-count">{pendingCount}</span>}
-          </button>
         </div>
         {view === 'day' && <div className="date-nav">
           <button className="btn btn-icon" aria-label="전날" onClick={() => setDate(addDays(date, -1))}>‹</button>
@@ -123,8 +108,7 @@ export default function ParentApp({ me }) {
         <div className="defaults row between wrap">
           <span className="muted">{child.name} 기본값: 공부 {child.default_study_min}분 · 쉬기 {child.default_break_min}분</span>
           <span className="row gap">
-            <button className="btn-link" onClick={() => { setShowBooks(!showBooks); setShowDefaults(false) }}>{showBooks ? '닫기' : '문제집'}</button>
-            <button className="btn-link" onClick={() => { setShowDefaults(!showDefaults); setShowBooks(false) }}>{showDefaults ? '닫기' : '기본값 바꾸기'}</button>
+            <button className="btn-link" onClick={() => { setShowDefaults(!showDefaults) }}>{showDefaults ? '닫기' : '기본값 바꾸기'}</button>
           </span>
         </div>
       )}
@@ -136,16 +120,13 @@ export default function ParentApp({ me }) {
         }} onError={showToast} />
       )}
 
-      {showBooks && child && <BooksForm key={child.id} child={child} onToast={showToast} />}
 
       {view === 'today' ? (
         <TodayView children={children}
           onOpenDay={(id) => { setChildId(id); setDate(kstToday()); setView('day') }}
-          onOpenReview={(id) => { setChildId(id); setView('review') }} />
+        />
       ) : view === 'plan' && child ? (
         <PlanView key={child.id} child={child} plan={plan} reload={loadPlan} onToast={showToast} />
-      ) : view === 'review' && child ? (
-        <ReviewView key={child.id} child={child} items={wrong} reload={loadWrong} onToast={showToast} />
       ) : view === 'week' && child ? (
         <WeekView key={child.id} child={child} onError={showToast}
           onOpenDay={(d) => { setDate(d); setView('day') }} />
