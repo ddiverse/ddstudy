@@ -198,3 +198,29 @@ h3 { font-size: 18px; margin: 0 0 8px; }
 .arrival.card { padding: 10px 14px; align-items: center; }
 .btn-home { min-height: 56px; font-size: 19px; background: #fff4d6; border-color: #f3d27a; color: #7a4b00; }
 .arrival input[type=time] { min-height: 48px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); font-size: 17px; }
+/* 오늘 한눈에 */
+.today-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+@media (min-width: 760px) { .today-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
+.today-card h2 { font-size: 22px; }
+.now-line { border-radius: 12px; padding: 10px 12px; font-weight: 700; }
+.n-idle { background: var(--bg); color: var(--muted); }
+.n-study { background: #fff1d6; color: #9a5b00; }
+.n-pause { background: #ffe9e0; color: #b24a1c; }
+.n-rest { background: #dcf5ea; color: #0b7a55; }
+.today-nums { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+.today-nums b { display: block; font-size: clamp(16px, 4.8vw, 20px); white-space: nowrap; }
+.today-nums span { font-size: 13px; color: var(--muted); }
+.mini-tasks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mini-tasks li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 't s' 'p s'; gap: 0 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.mt-title { grid-area: t; font-weight: 700; overflow-wrap: anywhere; }
+.mt-prog { grid-area: p; }
+.mini-tasks .status { grid-area: s; }
+/* 과제 빠르게 넣기 */
+.quick-row { margin-top: 10px; }
+.copy-panel { margin-top: 10px; }
+.check-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.check-list label { display: flex; align-items: center; gap: 12px; min-height: 48px; cursor: pointer; }
+.check-list input[type=checkbox] { width: 24px; height: 24px; min-height: 24px; flex-shrink: 0; }
+.day-pill { min-width: 48px; }
+.assign { background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+.help { margin: 0; }
