@@ -265,6 +265,27 @@ export function createDemoApi() {
       db.arrivals.push({ child_id: childId, arrive_date: d, arrived_at: `${t.slice(0, 5)}:00` })
       return { arrive_date: d, arrived_at: `${t.slice(0, 5)}:00` }
     }),
+    // 평일 '집에 왔어요' 뒤 30분 쉬기 (supabase/007_home_break.sql 과 같은 규칙)
+    startHomeBreak: (childId) => tx((db) => {
+      if (!canAccess(db, childId)) forbidden()
+      const d = kstToday()
+      const [y, m, dd] = d.split('-').map(Number)
+      const dow = new Date(Date.UTC(y, m - 1, dd)).getUTCDay()
+      if (dow === 0 || dow === 6) return { ok: false, reason: 'weekend' }
+      const arr = (db.arrivals || []).find((a) => a.child_id === childId && a.arrive_date === d)
+      if (!arr) return { ok: false, reason: 'no_arrival' }
+      const nowHm = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date())
+      const sec = (t) => { const [h, mi, s] = t.split(':').map(Number); return h * 3600 + mi * 60 + (s || 0) }
+      const used = Math.max(0, sec(nowHm) - sec(arr.arrived_at))
+      if (used >= 30 * 60 - 60) return { ok: false, reason: 'over' }
+      if (db.timers.some((a) => a.child_id === childId)) return { ok: false, reason: 'timer_exists' }
+      const a = {
+        child_id: childId, id: uid(), kind: 'break', task_id: null, status: 'running',
+        duration_seconds: 30 * 60, elapsed_before: used, run_started_at: nowIso(), created_at: nowIso(), updated_at: nowIso(),
+      }
+      db.timers.push(a)
+      return { ok: true, timer: a }
+    }),
     async getArrivals(childId, from, to) {
       const db = load()
       if (!canAccess(db, childId)) forbidden()

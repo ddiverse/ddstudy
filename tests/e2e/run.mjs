@@ -43,6 +43,15 @@ try {
     await p.evaluate(() => localStorage.clear())
     await p.close()
   }
+  async function studyStart(p, title) {
+    await card(p, title).click()
+    await p.locator('.bottom-bar button, .split-right .btn-xl').first().click()
+    await p.getByRole('button', { name: '공부 끝내기' }).waitFor()
+  }
+  function isWeekdayKst() {
+    const w = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', weekday: 'short' }).format(new Date())
+    return w !== 'Sat' && w !== 'Sun'
+  }
   async function studyAndRecord(p, title, amount) {
     await card(p, title).click()
     await p.locator('.bottom-bar button, .split-right .btn-xl').first().click()
@@ -193,6 +202,11 @@ try {
   const kid8 = await open(ctx8, '도연')
   await kid8.getByRole('button', { name: '🏠 집에 왔어요' }).click()
   await kid8.getByTestId('arrival').waitFor()
+  // 평일이면 30분 쉬기가 먼저 켜짐 → 끄고 도착 시간 고치기 확인
+  if (isWeekdayKst()) {
+    await kid8.getByRole('button', { name: '쉬기 끝내기' }).click()
+    await kid8.getByRole('button', { name: '고치기' }).waitFor()
+  }
   await kid8.getByRole('button', { name: '고치기' }).click()
   await kid8.getByLabel('집 도착 시간').fill('13:50')
   await kid8.getByRole('button', { name: '저장' }).click()
@@ -410,6 +424,61 @@ try {
   const ovf11 = await mom11.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
   check('11-5. 기본 과제 화면 가로 스크롤 없음 (아이폰)', !ovf11)
   await ctx11.close()
+
+  // ===== 추가 : 평일 '집에 왔어요' 뒤 30분 쉬기 (아이폰 + 아이패드 동기화) =====
+  {
+    const ctxH = await browser.newContext()
+    await resetDemo(ctxH)
+    const phone = await open(ctxH, '도진', { width: 393, height: 852 })
+    const pad = await open(ctxH, '도진', { width: 1180, height: 820 })
+    await phone.getByRole('button', { name: '🏠 집에 왔어요' }).click()
+    if (isWeekdayKst()) {
+      await phone.getByText('어서 와요! 푹 쉬어요').waitFor()
+      const t1 = await phone.getByTestId('remaining').textContent()
+      await pad.getByText('어서 와요! 푹 쉬어요').waitFor()
+      const t2 = await pad.getByTestId('remaining').textContent()
+      await phone.screenshot({ path: `${SHOTS}/iphone-home-break.png` })
+      await pad.screenshot({ path: `${SHOTS}/ipad-home-break.png` })
+      check('H-1. 평일 집에 왔어요 → 30분 쉬기가 아이폰·아이패드에 같이 보임', /^(30:00|29:\d\d)$/.test(t1) && t1 === t2, `${t1} / ${t2}`)
+      await pad.getByRole('button', { name: '쉬기 끝내기' }).click()
+      await phone.getByRole('button', { name: '할 공부를 골라요' }).waitFor()
+      check('H-2. 아이패드에서 쉬기 끝내기 → 아이폰도 오늘 할 일로', true)
+      // 도착 시간을 다시 고쳐도 쉬기가 또 켜지지 않음
+      await phone.getByRole('button', { name: '고치기' }).click()
+      await phone.getByLabel('집 도착 시간').fill('15:00')
+      await phone.getByRole('button', { name: '저장' }).click()
+      await phone.getByText('오후 3:00에 집에 왔어요').waitFor()
+      check('H-3. 도착 시간을 고쳐도 쉬기가 다시 켜지지 않음', !(await phone.getByText('어서 와요! 푹 쉬어요').isVisible()))
+    } else {
+      await phone.getByRole('button', { name: '고치기' }).waitFor()
+      check('H-1. 주말에는 집에 왔어요를 눌러도 쉬기가 켜지지 않음', !(await phone.getByText('어서 와요! 푹 쉬어요').isVisible()))
+    }
+    await ctxH.close()
+  }
+
+  // ===== 추가 : 도연 '글책 읽고 공책에 쓰기' 질문 5개 =====
+  {
+    const ctxN = await browser.newContext({ ...devices['iPhone 15'] })
+    await resetDemo(ctxN)
+    const kid = await open(ctxN, '도연')
+    await kid.evaluate(() => {
+      const k = 'ddstudy-demo-db-v1'
+      const d = JSON.parse(localStorage.getItem(k))
+      const t = d.tasks.find((x) => x.child_id === d.children[1].id)
+      d.tasks.push({ ...t, id: 'nb-1', subject: '책 읽기', title: '글책 읽고 공책에 1~2문장 쓰기', target_amount: 20, unit: '분', study_min: 20, sort: 99 })
+      localStorage.setItem(k, JSON.stringify(d))
+    })
+    await kid.reload(); await kid.waitForSelector('h1')
+    await studyStart(kid, '글책 읽고 공책에')
+    await kid.getByRole('button', { name: /공책에 쓸 질문 보기/ }).click()
+    const n = await kid.locator('.nb-questions li').count()
+    const fmt = await kid.locator('.nb-format').textContent()
+    await kid.screenshot({ path: `${SHOTS}/iphone-notebook.png`, fullPage: true })
+    check('N-1. 공부 중에 질문 5개와 공책 쓰는 방법이 보임', n === 5 && fmt.includes('질문 번호'), `질문 ${n}개`)
+    const endVisible = await kid.getByRole('button', { name: '공부 끝내기' }).isVisible()
+    check('N-2. 질문을 펼쳐도 공부 끝내기 버튼을 누를 수 있음', endVisible)
+    await ctxN.close()
+  }
 
   // ===== 시나리오 7 : 화면 크기 모의 테스트 =====
   const sizes = [

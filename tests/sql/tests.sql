@@ -176,3 +176,35 @@ set request.jwt.claims = '{"email":"mom@test.com"}';
 update plan_items set study_min = 22 where weekday = 1 and title = '영어 문법 개념 1개와 문제 풀이';
 select pg_temp.ok((select study_min from plan_items where weekday = 1 and title = '영어 문법 개념 1개와 문제 풀이') = 22, '부모가 기본 과제 수정');
 reset role;
+
+-- ===== 평일 '집에 왔어요' 뒤 30분 쉬기 =====
+delete from active_timers;
+delete from arrivals;
+insert into arrivals (child_id, arrive_date, arrived_at) values
+  ('00000000-0000-4000-a000-000000000002', (now() at time zone 'Asia/Seoul')::date, ((now() at time zone 'Asia/Seoul') - interval '10 minutes')::time),
+  ('00000000-0000-4000-a000-000000000001', (now() at time zone 'Asia/Seoul')::date, ((now() at time zone 'Asia/Seoul') - interval '40 minutes')::time);
+set role authenticated;
+set request.jwt.claims = '{"email":"doyeon@test.com"}';
+do $$ begin
+  perform start_home_break('00000000-0000-4000-a000-000000000001');
+  raise exception 'FAIL: 도연이가 도진이 쉬기를 켬';
+exception when insufficient_privilege then null; end $$;
+select 'PASS: 도연은 도진 쉬기 타이머를 켤 수 없음';
+select case when extract(isodow from now() at time zone 'Asia/Seoul') > 5 then
+    pg_temp.ok((start_home_break('00000000-0000-4000-a000-000000000002')->>'reason') = 'weekend', '주말에는 귀가 쉬기를 켜지 않음')
+  else
+    pg_temp.ok((select (r->>'ok')::boolean and (r->'timer'->>'kind') = 'break' and (r->'timer'->>'task_id') is null
+                  and (r->'timer'->>'duration_seconds')::int = 1800 and (r->'timer'->>'elapsed_before')::int between 595 and 605
+                from (select start_home_break('00000000-0000-4000-a000-000000000002') r) x),
+               '평일 10분 전 도착 → 30분 쉬기 중 20분 남음')
+  end;
+select case when extract(isodow from now() at time zone 'Asia/Seoul') > 5 then 'PASS: (주말이라 생략)' else
+  pg_temp.ok((start_home_break('00000000-0000-4000-a000-000000000002')->>'reason') = 'timer_exists', '귀가 쉬기도 한 번에 하나만') end;
+set request.jwt.claims = '{"email":"dojin@test.com"}';
+select case when extract(isodow from now() at time zone 'Asia/Seoul') > 5 then 'PASS: (주말이라 생략)' else
+  pg_temp.ok((start_home_break('00000000-0000-4000-a000-000000000001')->>'reason') = 'over', '도착 후 30분이 지났으면 쉬기를 켜지 않음') end;
+select case when extract(isodow from now() at time zone 'Asia/Seoul') > 5 then 'PASS: (주말이라 생략)' else
+  pg_temp.ok((select count(*) from active_timers) = 0, '도진은 도연 타이머를 볼 수 없음') end;
+set request.jwt.claims = '{"email":"doyeon@test.com"}';
+select pg_temp.ok((finish_break((select id from active_timers limit 1))->>'ok')::boolean or not exists (select 1 from active_timers), '쉬기 끝내기');
+reset role;

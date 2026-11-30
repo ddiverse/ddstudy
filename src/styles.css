@@ -238,3 +238,11 @@ h3 { font-size: 18px; margin: 0 0 8px; }
 .check-line { flex-direction: row !important; align-items: center; gap: 10px !important; min-height: 48px; font-weight: 600; }
 .check-line input { width: 24px; height: 24px; min-height: 24px !important; flex-shrink: 0; }
 .fill-hint { color: #9a5b00; font-weight: 700; }
+
+/* 글책 읽고 공책에 쓰기: 질문 5개 */
+.notebook { width: 100%; text-align: left; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+.nb-questions { margin: 0; padding-left: 26px; display: flex; flex-direction: column; gap: 10px; }
+.nb-questions li { font-size: 17px; line-height: 1.45; }
+.nb-questions li b { display: block; }
+.nb-questions li span { color: var(--muted); font-size: 15px; }
+.nb-format { background: var(--card); border: 1px dashed var(--line); border-radius: 12px; padding: 10px 12px; font-size: 16px; }

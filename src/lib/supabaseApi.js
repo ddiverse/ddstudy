@@ -43,6 +43,7 @@ export function createSupabaseApi(url, key) {
     setTimerState: (timerId, action) => rpc('set_timer_state', { p_timer: timerId, p_action: action }),
     recordStudy: (timerId, amount) => rpc('record_study', { p_timer: timerId, p_amount: amount }),
     finishBreak: (timerId) => rpc('finish_break', { p_timer: timerId }),
+    startHomeBreak: (childId) => rpc('start_home_break', { p_child: childId }),
 
     async saveTask(task) {
       const row = {

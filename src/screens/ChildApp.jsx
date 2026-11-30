@@ -80,7 +80,15 @@ export default function ChildApp({ me }) {
       </header>
       {arrival !== undefined && !panel && (
         <ArrivalBar arrival={arrival} onSave={async (t) => {
-          try { await api.setArrival(me.child_id, t); await loadArrival(); showToast(t ? '도착 시간을 고쳤어요.' : '집 도착을 기록했어요. 어서 와요!') } catch (e) { showToast(e.message) }
+          const first = !arrival
+          try {
+            await api.setArrival(me.child_id, t)
+            await loadArrival()
+            // 평일 첫 도착이면 30분 쉬기 시작 (주말이거나 도착 후 30분이 지났으면 서버가 켜지 않음)
+            const r = first ? await api.startHomeBreak(me.child_id) : null
+            if (r?.ok) { day.reload(); showToast('어서 와요! 30분 쉬고 공부해요.') }
+            else showToast(first ? '집 도착을 기록했어요. 어서 와요!' : '도착 시간을 고쳤어요.')
+          } catch (e) { showToast(e.message) }
         }} />
       )}
       <Summary tasks={day.tasks} />
@@ -214,6 +222,7 @@ function StudyPanel({ timer, task, busy, onPause, onResume, onStop }) {
         <div className="muted">{paused ? '잠깐 멈췄어요' : '공부 중'}</div>
       </Ring>
       {task.done_amount > 0 && <div className="muted">지금까지 {progressText(task)}</div>}
+      {isNotebookTask(task) && <NotebookGuide />}
       <div className="row gap">
         {paused
           ? <button className="btn btn-big grow" disabled={busy} onClick={onResume}>이어서 하기</button>
@@ -315,16 +324,53 @@ function AfterPanel({ after, busy, onBreak, onSkip }) {
 }
 
 function BreakPanel({ timer, busy, onDone }) {
+  const home = !timer.task_id // '집에 왔어요' 뒤 쉬기
   return (
     <div className="card panel col gap center-text">
-      <h2>{timer.expired ? '쉬는 시간 끝!' : '쉬는 중이에요'}</h2>
+      <h2>{timer.expired ? (home ? '이제 공부할 시간이에요!' : '쉬는 시간 끝!') : (home ? '🏠 어서 와요! 푹 쉬어요' : '쉬는 중이에요')}</h2>
       <Ring fraction={timer.remaining / timer.duration_seconds} tone="rest">
         <div className="time" data-testid="remaining">{clock(timer.remaining)}</div>
-        <div className="muted">쉬기</div>
+        <div className="muted">{home ? '집에 와서 쉬기' : '쉬기'}</div>
       </Ring>
       <button className="btn btn-primary btn-xl" disabled={busy} onClick={onDone}>
-        {timer.expired ? '다음 공부 고르기' : '쉬기 끝내기'}
+        {timer.expired ? (home ? '첫 공부 고르기' : '다음 공부 고르기') : '쉬기 끝내기'}
       </button>
+    </div>
+  )
+}
+
+// 글책 읽고 공책에 쓰는 과제: 아이가 질문 하나를 골라 공책에 써요
+export function isNotebookTask(task) {
+  return task.subject === '책 읽기' && task.title.includes('공책')
+}
+
+export const NOTEBOOK_QUESTIONS = [
+  ['오늘 읽은 부분은 어떤 내용이었나요?', '가장 중요한 내용을 한 문장으로 써 보세요.'],
+  ['누가 어떤 일을 했나요?', '그 인물이 왜 그렇게 했는지도 써 보세요.'],
+  ['새로 알게 된 사실은 무엇인가요?', '그중 가장 흥미로웠던 것 한 가지를 써 보세요.'],
+  ['기억에 남는 문장이나 장면은 무엇인가요?', '왜 기억에 남았는지 써 보세요.'],
+  ['읽고 나서 더 궁금해진 것은 무엇인가요?', '어떤 부분을 읽다가 그게 궁금해졌는지 써 보세요.'],
+]
+
+function NotebookGuide() {
+  const [open, setOpen] = useState(false)
+  if (!open) {
+    return <button className="btn btn-big" onClick={() => setOpen(true)}>📒 다 읽었으면 공책에 쓸 질문 보기</button>
+  }
+  return (
+    <div className="notebook col gap" data-testid="notebook">
+      <b>질문 하나를 골라 공책에 써요</b>
+      <ol className="nb-questions">
+        {NOTEBOOK_QUESTIONS.map(([q, more], i) => (
+          <li key={i}><b>{q}</b><span>{more}</span></li>
+        ))}
+      </ol>
+      <div className="nb-format">
+        <b>공책에 쓸 것</b>
+        <div>날짜 · 책 제목 · 질문 번호 · 답 1~2문장</div>
+      </div>
+      <p className="muted small">한 문장이면 충분해요. 생각이 안 나면 책을 다시 펼쳐 그 부분을 찾아보고, 내 말로 써도 돼요.</p>
+      <button className="btn-link" onClick={() => setOpen(false)}>접기</button>
     </div>
   )
 }
