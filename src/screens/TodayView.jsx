@@ -6,18 +6,18 @@ import {
 } from '../lib/util.js'
 
 // 부모용 '오늘 한눈에' : 두 아이의 오늘 공부를 나란히 본다
-export default function TodayView({ children, onOpenDay, onOpenReview }) {
+export default function TodayView({ children, onOpenDay }) {
   return (
     <div className="today-grid">
       {children.map((c) => (
         <ChildToday key={c.id} child={c}
-          onOpenDay={() => onOpenDay(c.id)} onOpenReview={() => onOpenReview(c.id)} />
+          onOpenDay={() => onOpenDay(c.id)} />
       ))}
     </div>
   )
 }
 
-function ChildToday({ child, onOpenDay, onOpenReview }) {
+function ChildToday({ child, onOpenDay }) {
   const today = kstToday()
   const now = useNow(1000)
   const day = useDay(child.id, today)
@@ -28,13 +28,6 @@ function ChildToday({ child, onOpenDay, onOpenReview }) {
     api.getArrivals(child.id, today, today).then((r) => setArrivedAt(r[0]?.arrived_at || null)).catch(() => {})
   }, [child.id, today])
   useEffect(() => { loadArrival(); const id = setInterval(loadArrival, 30000); return () => clearInterval(id) }, [loadArrival])
-
-  // 같이 확인할 틀린 문제 수
-  const [wrongCount, setWrongCount] = useState(0)
-  const loadWrong = useCallback(() => {
-    api.getWrongItems(child.id).then((r) => setWrongCount(r.filter((w) => w.status === 'pending').length)).catch(() => {})
-  }, [child.id])
-  useEffect(() => { loadWrong(); return api.subscribe(child.id, loadWrong) }, [child.id, loadWrong])
 
   const tasks = day.tasks
   const done = tasks.filter((t) => t.done_amount >= t.target_amount).length
@@ -87,9 +80,6 @@ function ChildToday({ child, onOpenDay, onOpenReview }) {
 
       <div className="row gap wrap">
         <button className="btn grow" onClick={onOpenDay}>과제 관리</button>
-        <button className="btn grow" onClick={onOpenReview}>
-          같이 볼 문제{wrongCount > 0 && <span className="badge">{wrongCount}</span>}
-        </button>
       </div>
     </section>
   )
