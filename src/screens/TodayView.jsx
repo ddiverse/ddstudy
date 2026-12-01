@@ -29,16 +29,23 @@ function ChildToday({ child, onOpenDay }) {
   }, [child.id, today])
   useEffect(() => { loadArrival(); const id = setInterval(loadArrival, 30000); return () => clearInterval(id) }, [loadArrival])
 
+  // 그날 범위를 적어야 하는 카드(수학 등)를 아직 그대로 둔 것
+  const [fillTitles, setFillTitles] = useState(() => new Set())
+  useEffect(() => {
+    api.getPlan(child.id).then((p) => setFillTitles(new Set(p.filter((x) => x.fill_daily).map((x) => x.title)))).catch(() => {})
+  }, [child.id])
+
   const tasks = day.tasks
+  const needRange = tasks.filter((t) => fillTitles.has(t.title))
   const done = tasks.filter((t) => t.done_amount >= t.target_amount).length
   const secs = tasks.reduce((s, t) => s + t.study_seconds, 0)
   const planned = tasks.reduce((s, t) => s + t.study_min * 60, 0)
   const pct = tasks.length ? Math.round((done / tasks.length) * 100) : 0
-  const cur = timer && tasks.find((t) => t.id === timer.task_id)
+  const cur = timer && (tasks.find((t) => t.id === timer.task_id) || (day.timerTask?.id === timer.task_id ? day.timerTask : null))
 
   let now1 = { cls: 'n-idle', text: tasks.length && done === tasks.length ? '오늘 공부 끝! 🎉' : '지금은 공부하지 않아요' }
   if (timer?.kind === 'study') {
-    const what = cur ? cur.title : '공부'
+    const what = cur ? `${cur.task_date && cur.task_date !== today ? '(지난 공부) ' : ''}${cur.title}` : '공부'
     if (timer.status === 'paused') now1 = { cls: 'n-pause', text: `⏸ ${what} · 일시정지 (남은 ${clock(timer.remaining)})` }
     else if (timer.status === 'stopped' || timer.expired) now1 = { cls: 'n-pause', text: `✏️ ${what} · 끝낸 분량 적는 중` }
     else now1 = { cls: 'n-study', text: `📖 ${what} · 공부 중 (남은 ${clock(timer.remaining)})` }
@@ -54,6 +61,11 @@ function ChildToday({ child, onOpenDay }) {
       </div>
 
       <div className={`now-line ${now1.cls}`} data-testid="today-now">{now1.text}</div>
+      {needRange.length > 0 && (
+        <button className="fill-warn" data-testid="need-range" onClick={onOpenDay}>
+          📝 {needRange.map((t) => t.subject).join('·')} 오늘 범위를 아직 안 적었어요 · 적으러 가기
+        </button>
+      )}
 
       <div className="today-nums">
         <div><b data-testid="today-done">{done}/{tasks.length}</b><span>완료</span></div>

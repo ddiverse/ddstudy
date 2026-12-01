@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api.js'
+import { chime, unlockAudio, useWakeLock } from '../lib/alert.js'
 import { useDay, useNow, useToast, useWide } from '../lib/hooks.js'
 import {
-  buildTimeline, kstMinutes, minLabel,
+  buildTimeline, kstMinutes, minLabel, weekdayOf,
   clock, dateLabel, kstToday, timeLabel, minutesText, progressText, taskStatus, timerInfo, STATUS_CLASS, amountText,
 } from '../lib/util.js'
 
@@ -18,13 +19,50 @@ export default function ChildApp({ me }) {
   const [arrival, setArrival] = useState(undefined) // undefined=불러오는 중, null=기록 없음
   const [events, setEvents] = useState([])
   useEffect(() => { api.getDayEvents(me.child_id).then(setEvents).catch(() => setEvents([])) }, [me.child_id])
+  // 엄마가 그날 범위를 적어야 하는 카드(수학 등) 이름. 아직 안 적었으면 아이에게 안내
+  const [fillTitles, setFillTitles] = useState(() => new Set())
+  useEffect(() => {
+    api.getPlan(me.child_id).then((p) => setFillTitles(new Set(p.filter((x) => x.fill_daily).map((x) => x.title)))).catch(() => {})
+  }, [me.child_id])
+  // 첫 터치 때 소리 장치 깨우기 (아이폰은 터치 전에는 소리를 못 냄)
+  useEffect(() => {
+    const f = () => unlockAudio()
+    document.addEventListener('pointerdown', f)
+    return () => document.removeEventListener('pointerdown', f)
+  }, [])
   const loadArrival = () => api.getArrivals(me.child_id, date, date)
     .then((rows) => setArrival(rows[0]?.arrived_at || null)).catch(() => setArrival(null))
   useEffect(() => { loadArrival() }, [me.child_id, date])
 
   const timer = timerInfo(day.timer, now + day.offset)
-  const timerTask = timer && day.tasks.find((t) => t.id === timer.task_id)
+  // 어제 켜 두고 기록하지 않은 타이머도 그 과제를 불러와서 기록할 수 있게 함
+  const timerTask = timer && (day.tasks.find((t) => t.id === timer.task_id) || (day.timerTask?.id === timer.task_id ? day.timerTask : null))
   useEffect(() => { if (day.timer) setAfter(null) }, [day.timer?.id])
+
+  // 분량 적는 화면이 (다른 기기에서 기록해서) 사라지면 알려 줌
+  const lastRecord = useRef(null)
+  const savedHere = useRef(null)
+  useEffect(() => {
+    if (timer?.kind === 'study' && timerTask && (timer.status === 'stopped' || timer.expired)) lastRecord.current = timer.id
+    else if (lastRecord.current && (!day.timer || day.timer.id !== lastRecord.current)) {
+      const id = lastRecord.current
+      lastRecord.current = null
+      if (!day.timer && savedHere.current !== id) showToast('다른 기기에서 기록했어요.')
+    }
+  })
+
+  // 타이머가 끝나는 순간 소리 (화면이 켜져 있을 때)
+  const wasRunning = useRef(null)
+  useEffect(() => {
+    const key = timer && timer.status === 'running' ? timer.id : null
+    if (timer && timer.status === 'running' && !timer.expired) wasRunning.current = timer.id
+    else if (wasRunning.current && timer && wasRunning.current === timer.id && timer.expired) {
+      wasRunning.current = null
+      if (document.visibilityState === 'visible') chime(timer.kind)
+    } else if (!key) wasRunning.current = null
+  })
+  // 공부·쉬는 중에는 화면이 꺼지지 않게
+  useWakeLock(!!timer && timer.status === 'running' && !timer.expired)
 
   async function act(fn) {
     if (busy) return
@@ -40,11 +78,12 @@ export default function ChildApp({ me }) {
 
   let panel = null
   if (timer?.kind === 'study' && timerTask && (timer.status === 'stopped' || timer.expired)) {
-    panel = <RecordPanel key={timer.id} timer={timer} task={timerTask} busy={busy}
+    panel = <RecordPanel key={timer.id} timer={timer} task={timerTask} busy={busy} today={date}
       onSave={(amount) => act(async () => {
+        savedHere.current = timer.id
         const r = await api.recordStudy(timer.id, amount)
-        if (r.ok) setAfter({ task: r.task, secs: r.study_seconds, amount })
-        else showToast('다른 기기에서 이미 기록했어요.')
+        if (r.ok) setAfter({ taskId: r.task.id, task: r.task })
+        else { setAfter({ taskId: timerTask.id, task: timerTask }); showToast('다른 기기에서 이미 기록했어요.') }
       })} />
   } else if (timer?.kind === 'study' && timerTask) {
     panel = <StudyPanel timer={timer} task={timerTask} busy={busy}
@@ -54,8 +93,9 @@ export default function ChildApp({ me }) {
   } else if (timer?.kind === 'break') {
     panel = <BreakPanel timer={timer} busy={busy} onDone={() => act(() => api.finishBreak(timer.id))} />
   } else if (after) {
-    panel = <AfterPanel after={after} busy={busy}
-      onBreak={() => act(async () => { await api.startBreak(after.task.id); setAfter(null) })}
+    const afterTask = day.tasks.find((t) => t.id === after.taskId) || after.task
+    panel = <AfterPanel task={afterTask} busy={busy}
+      onBreak={() => act(async () => { await api.startBreak(afterTask.id); setAfter(null) })}
       onSkip={() => setAfter(null)} />
   }
 
@@ -66,11 +106,11 @@ export default function ChildApp({ me }) {
   const nowMin = kstMinutes(now + day.offset)
 
   const detail = selRow && (
-    <DetailCard row={selRow} timer={timer} busy={busy} locked={listLocked}
+    <DetailCard row={selRow} timer={timer} busy={busy} locked={listLocked} fillTitles={fillTitles}
       onStart={(task) => start(task)} onClose={() => setSelected(null)} />
   )
   const list = day.loading && !day.tasks.length ? <p className="muted">불러오는 중…</p> : (
-    <Timeline tl={tl} timer={timer} selected={selected} nowMin={nowMin}
+    <Timeline tl={tl} timer={timer} selected={selected} nowMin={nowMin} hasTasks={day.tasks.length > 0}
       onSelect={(key) => setSelected(key === selected ? null : key)} />
   )
 
@@ -83,7 +123,7 @@ export default function ChildApp({ me }) {
         </div>
         <button className="btn-link" onClick={() => api.signOut()}>로그아웃</button>
       </header>
-      {arrival !== undefined && !panel && (
+      {arrival !== undefined && !panel && (weekdayOf(date) <= 5 || arrival) && (
         <ArrivalBar arrival={arrival} onSave={async (t) => {
           const first = !arrival
           try {
@@ -178,13 +218,14 @@ function rangeText(r) {
 }
 
 // 오늘 시간표: 시각 순서대로 카드. 할 일·일정 카드를 누르면 세부 카드가 열림
-function Timeline({ tl, timer, selected, nowMin, onSelect }) {
+function Timeline({ tl, timer, selected, nowMin, onSelect, hasTasks }) {
   const rows = tl.rows
   const nowAt = rows.findIndex((r) => r.start > nowMin)
   const nowLine = (
     <li key="now" className="tl-now" data-testid="now-line"><span>지금 {minLabel(nowMin)}</span></li>
   )
   const items = []
+  if (!hasTasks) items.push(<li key="empty" className="card muted tl-empty" data-testid="no-tasks">오늘은 엄마가 정한 공부가 아직 없어요.</li>)
   if (tl.free.length) {
     items.push(<li key="free-h" className="tl-head">편한 시간에 해요</li>)
     for (const r of tl.free) items.push(<TimelineRow key={r.key} r={r} timer={timer} selected={selected} onSelect={onSelect} nowMin={nowMin} />)
@@ -255,7 +296,7 @@ function TimelineRow({ r, timer, selected, onSelect, nowMin }) {
 }
 
 // 세부 카드: 할 일이면 공부 시작, 일정이면 시간과 메모
-function DetailCard({ row, timer, busy, locked, onStart, onClose }) {
+function DetailCard({ row, timer, busy, locked, fillTitles, onStart, onClose }) {
   const close = <button className="btn-link sheet-close" onClick={onClose}>닫기</button>
   if (row.type === 'task') {
     const t = row.task
@@ -265,6 +306,7 @@ function DetailCard({ row, timer, busy, locked, onStart, onClose }) {
       <div className="card panel col gap detail" data-testid="detail">
         <div className="row between"><span className="chip">{t.subject}</span>{close}</div>
         <h2 className="detail-title">{t.title}</h2>
+        {fillTitles?.has(t.title) && <p className="fill-hint" data-testid="ask-range">📝 오늘 어디까지 할지 엄마께 물어보고 시작해요.</p>}
         <div className="detail-facts">
           <div><span>언제</span><b>{rangeText(row)}</b></div>
           <div><span>목표</span><b>{amountText(t.target_amount, t.unit)}</b></div>
@@ -319,6 +361,7 @@ function Ring({ fraction, children, tone }) {
 
 function StudyPanel({ timer, task, busy, onPause, onResume, onStop }) {
   const paused = timer.status === 'paused'
+  const [confirm, setConfirm] = useState(false) // '공부 끝내기'는 한 번 더 물어봄 (실수로 누르는 것 방지)
   return (
     <div className="card panel col gap center-text">
       <div className="chip">{task.subject}</div>
@@ -329,25 +372,39 @@ function StudyPanel({ timer, task, busy, onPause, onResume, onStop }) {
       </Ring>
       {task.done_amount > 0 && <div className="muted">지금까지 {progressText(task)}</div>}
       {isNotebookTask(task) && <NotebookGuide />}
-      <div className="row gap">
-        {paused
-          ? <button className="btn btn-big grow" disabled={busy} onClick={onResume}>이어서 하기</button>
-          : <button className="btn btn-big grow" disabled={busy} onClick={onPause}>일시정지</button>}
-        <button className="btn btn-primary btn-big grow" disabled={busy} onClick={onStop}>공부 끝내기</button>
-      </div>
+      {confirm ? (
+        <div className="col gap confirm-box" data-testid="stop-confirm">
+          <b className="big-text">공부를 끝낼까요?</b>
+          <div className="row gap">
+            <button className="btn btn-big grow" disabled={busy} onClick={() => setConfirm(false)}>더 할래요</button>
+            <button className="btn btn-primary btn-big grow" disabled={busy} onClick={() => { setConfirm(false); onStop() }}>끝낼래요</button>
+          </div>
+        </div>
+      ) : (
+        <div className="row gap">
+          {paused
+            ? <button className="btn btn-big grow" disabled={busy} onClick={onResume}>이어서 하기</button>
+            : <button className="btn btn-big grow" disabled={busy} onClick={onPause}>일시정지</button>}
+          <button className="btn btn-primary btn-big grow" disabled={busy} onClick={() => setConfirm(true)}>공부 끝내기</button>
+        </div>
+      )}
     </div>
   )
 }
 
-function RecordPanel({ timer, task, busy, onSave }) {
+function RecordPanel({ timer, task, busy, today, onSave }) {
   const left = Math.max(0, task.target_amount - task.done_amount)
-  const [n, setN] = useState(0)
+  const byMinutes = task.unit === '분' // '분' 과제는 타이머가 잰 시간을 미리 채워 둠
+  const [n, setN] = useState(() => (byMinutes ? Math.max(0, Math.round(timer.elapsed / 60)) : 0))
   const unit = task.unit === '단어' ? '개' : task.unit
+  const otherDay = task.task_date && today && task.task_date !== today
   return (
     <div className="card panel col gap center-text">
+      {otherDay && <p className="fill-hint" data-testid="other-day">📅 {dateLabel(task.task_date)}에 하던 공부가 아직 기록되지 않았어요. 기록하고 오늘 공부를 시작해요.</p>}
       <h2>{timer.expired && timer.status !== 'stopped' ? '공부 시간이 끝났어요!' : '수고했어요!'}</h2>
-      <p className="big-text">이번에 몇 {unit} 했나요?</p>
+      <p className="big-text">{byMinutes ? '몇 분 했는지 확인해요' : `이번에 몇 ${unit} 했나요?`}</p>
       <div className="muted">{task.title} · 이번에 {minutesText(timer.elapsed)} 공부</div>
+      {byMinutes && <div className="muted small">타이머로 잰 시간을 넣어 두었어요. 다르면 고쳐요.</div>}
       <div className="stepper">
         <button className="btn btn-round" aria-label="하나 빼기" disabled={n <= 0} onClick={() => setN(n - 1)}>−</button>
         <input type="number" inputMode="numeric" min="0" aria-label="끝낸 분량" value={n}
@@ -357,13 +414,12 @@ function RecordPanel({ timer, task, busy, onSave }) {
       </div>
       {left > 0 && <button className="btn" onClick={() => setN(left)}>남은 {amountText(left, task.unit)} 다 했어요</button>}
       <div className="muted">기록하면 {task.done_amount + n}/{task.target_amount}{unit}</div>
-      <button className="btn btn-primary btn-xl" disabled={busy} onClick={() => onSave(n)}>기록하기</button>
+      <button className="btn btn-primary btn-xl" disabled={busy} onClick={() => onSave(n)}>{n === 0 ? '아직 못 했어요 (0으로 기록)' : '기록하기'}</button>
     </div>
   )
 }
 
-function AfterPanel({ after, busy, onBreak, onSkip }) {
-  const t = after.task
+function AfterPanel({ task: t, busy, onBreak, onSkip }) {
   const done = t.done_amount >= t.target_amount
   return (
     <div className="card panel col gap center-text">

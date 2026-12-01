@@ -38,6 +38,8 @@ export function createSupabaseApi(url, key) {
 
     getMe: () => rpc('get_me'),
     getDay: (childId, date) => rpc('get_day', { p_child: childId, p_date: date }),
+    // 타이머가 가리키는 과제 하나 (전날 과제일 수도 있음). RLS 로 자기 과제만 보임
+    async getTask(id) { return check(await sb.from('tasks').select('*').eq('id', id).maybeSingle()) },
     startStudy: (taskId) => rpc('start_study', { p_task: taskId }),
     startBreak: (taskId) => rpc('start_break', { p_task: taskId }),
     setTimerState: (timerId, action) => rpc('set_timer_state', { p_timer: timerId, p_action: action }),

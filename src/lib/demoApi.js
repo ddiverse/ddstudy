@@ -222,6 +222,14 @@ export function createDemoApi() {
         timer: db.timers.find((a) => a.child_id === childId) || null,
       }
     },
+    // 타이머가 가리키는 과제 하나 (전날 과제일 수도 있음)
+    async getTask(id) {
+      const db = load()
+      const t = db.tasks.find((x) => x.id === id)
+      if (!t) return null
+      if (!canAccess(db, t.child_id)) forbidden()
+      return t
+    },
     startStudy: startTimer('study'),
     startBreak: startTimer('break'),
     setTimerState: (timerId, action) => tx((db) => {

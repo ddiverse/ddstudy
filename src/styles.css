@@ -276,3 +276,12 @@ h3 { font-size: 18px; margin: 0 0 8px; }
 .detail-facts b { font-size: 18px; }
 .detail-icon { font-size: 44px; }
 .sheet-close { font-size: 17px; }
+
+/* 점검 뒤 고친 것 (2026-12-01) */
+.fill-warn {
+  display: block; width: 100%; text-align: left; min-height: 44px; padding: 10px 14px; border-radius: 12px;
+  border: 1px solid #f2c46d; background: #fff6e3; color: #8a5200; font: inherit; font-weight: 700; cursor: pointer;
+}
+@media (prefers-color-scheme: dark) { .fill-warn { background: #3a2c10; border-color: #6b5220; color: #ffd27a; } }
+.confirm-box { padding: 12px; border-radius: 14px; background: var(--primary-soft); }
+.tl-empty { list-style: none; margin-bottom: 10px; }

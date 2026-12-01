@@ -13,7 +13,7 @@ export function useNow(ms = 500) {
 
 // 아이 한 명의 하루 데이터. 실시간 구독 + 앱으로 돌아올 때 + 20초마다 다시 불러옴
 export function useDay(childId, date) {
-  const [state, setState] = useState({ loading: true, tasks: [], timer: null, offset: 0, error: null })
+  const [state, setState] = useState({ loading: true, tasks: [], timer: null, timerTask: null, offset: 0, error: null })
   const seq = useRef(0)
 
   const reload = useCallback(async () => {
@@ -26,7 +26,13 @@ export function useDay(childId, date) {
       const recv = Date.now()
       // 서버 시각과 기기 시각 차이(왕복 시간의 절반 보정)
       const offset = new Date(d.server_now).getTime() - (sent + recv) / 2
-      setState({ loading: false, tasks: d.tasks || [], timer: d.timer || null, offset, error: null })
+      const tasks = d.tasks || []
+      const timer = d.timer || null
+      // 타이머가 다른 날(예: 어제) 과제에 걸려 있으면 그 과제도 불러와서, 기록하거나 끌 수 있게 함
+      let timerTask = timer?.task_id ? tasks.find((t) => t.id === timer.task_id) || null : null
+      if (timer?.task_id && !timerTask) timerTask = await api.getTask(timer.task_id).catch(() => null)
+      if (my !== seq.current) return
+      setState({ loading: false, tasks, timer, timerTask, offset, error: null })
     } catch (e) {
       if (my !== seq.current) return
       setState((s) => ({ ...s, loading: false, error: e.message }))
